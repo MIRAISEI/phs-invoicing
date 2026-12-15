@@ -1,9 +1,15 @@
 import { listCustomers } from "@/actions/customers";
+import { AppNav } from "@/components/app-nav";
 import CustomersClient from "./customers-client";
 
 export const instant = false;
 
 export default async function CustomersPage() {
   const customers = await listCustomers();
-  return <CustomersClient initialCustomers={customers} />;
+  return (
+    <>
+      <AppNav />
+      <CustomersClient initialCustomers={customers} />
+    </>
+  );
 }
