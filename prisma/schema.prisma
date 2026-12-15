@@ -127,3 +127,54 @@ model AuditLog {
   @@index([userId])
   @@index([createdAt])
 }
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
+}
+
+model Invoice {
+  id                      String        @id @default(cuid())
+  invoiceNumber           String        @unique
+  status                  InvoiceStatus @default(DRAFT)
+  issueDate               DateTime      @default(now())
+  dueDate                 DateTime
+  customerId              String
+  customerNameSnapshot    String
+  customerVatSnapshot     String?
+  billingAddressSnapshot  String
+  deliveryAddressSnapshot String?
+  vatRateSnapshot         Decimal       @db.Decimal(5, 2)
+  subtotal                Decimal       @db.Decimal(12, 2)
+  vatAmount               Decimal       @db.Decimal(12, 2)
+  total                   Decimal       @db.Decimal(12, 2)
+  termsSnapshot           String
+  closingNoteSnapshot     String
+  createdById             String
+  issuedAt                DateTime?
+  cancelledAt             DateTime?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+  items                   InvoiceItem[]
+
+  @@index([status])
+  @@index([customerId])
+  @@index([issueDate])
+}
+
+model InvoiceItem {
+  id                   String       @id @default(cuid())
+  invoiceId            String
+  invoice              Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  itemId               String
+  codeSnapshot         String
+  descriptionSnapshot  String
+  unitSnapshot         String
+  quantity             Decimal      @db.Decimal(12, 2)
+  rate                 Decimal      @db.Decimal(12, 2)
+  vatTreatmentSnapshot VatTreatment
+  lineTotal            Decimal      @db.Decimal(12, 2)
+
+  @@index([invoiceId])
+}

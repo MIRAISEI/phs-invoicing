@@ -27,8 +27,14 @@ export default async function HomePage() {
 
         <div className="grid gap-3">
           <Link
-            href="/customers"
+            href="/invoices"
             className="rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800"
+          >
+            Invoices
+          </Link>
+          <Link
+            href="/customers"
+            className="rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
           >
             Customers
           </Link>

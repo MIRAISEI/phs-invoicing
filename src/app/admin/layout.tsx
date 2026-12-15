@@ -56,6 +56,12 @@ async function AdminShell({ children }: { children: React.ReactNode }) {
           </Link>
           <div className="my-2 border-t border-zinc-200" />
           <Link
+            href="/invoices"
+            className="flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+          >
+            Invoices
+          </Link>
+          <Link
             href="/customers"
             className="flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
           >
