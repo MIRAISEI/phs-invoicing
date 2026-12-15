@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/rbac";
 
+export const instant = false;
+
 export default async function AdminOverviewPage() {
   await requireRole(["ADMIN"]);
 

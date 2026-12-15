@@ -1,5 +1,7 @@
 import { listAuditLogs } from "@/actions/admin/audit";
 
+export const instant = false;
+
 export default async function AdminAuditLogsPage({
   searchParams,
 }: {
