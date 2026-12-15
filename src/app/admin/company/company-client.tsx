@@ -1,0 +1,249 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { addVatRate, updateCompanyProfile } from "@/actions/admin/company";
+
+type Profile = {
+  name: string;
+  vatRegNo: string;
+  address: string;
+  defaultTerms: string;
+  closingNote: string;
+} | null;
+
+type VatRateRow = {
+  id: string;
+  rate: number;
+  effectiveFrom: Date;
+};
+
+export default function CompanyClient({
+  profile,
+  vatRates,
+}: {
+  profile: Profile;
+  vatRates: VatRateRow[];
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [name, setName] = useState(
+    profile?.name ?? "Prestige Hospitality Supplies PVT LTD"
+  );
+  const [vatRegNo, setVatRegNo] = useState(profile?.vatRegNo ?? "228897043");
+  const [address, setAddress] = useState(profile?.address ?? "");
+  const [defaultTerms, setDefaultTerms] = useState(
+    profile?.defaultTerms ?? "Pay within 30 days"
+  );
+  const [closingNote, setClosingNote] = useState(
+    profile?.closingNote ?? "Thanks for your business."
+  );
+
+  const [rate, setRate] = useState("18");
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+
+  function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    startTransition(async () => {
+      const res = await updateCompanyProfile({
+        name,
+        vatRegNo,
+        address,
+        defaultTerms,
+        closingNote,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setMessage("Company profile updated.");
+      router.refresh();
+    });
+  }
+
+  function handleAddVat(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    startTransition(async () => {
+      const res = await addVatRate({ rate, effectiveFrom });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setMessage("VAT rate added.");
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+          Company Profile & VAT
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500">
+          Manage PHS company details, default invoice terms, and effective VAT rates.
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          {message}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleSaveProfile}
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
+      >
+        <h2 className="text-sm font-semibold text-zinc-900">Company Details</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Company Name
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              VAT Reg No
+            </label>
+            <input
+              type="text"
+              required
+              value={vatRegNo}
+              onChange={(e) => setVatRegNo(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-700">
+            Address
+          </label>
+          <input
+            type="text"
+            required
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Default Terms
+            </label>
+            <input
+              type="text"
+              required
+              value={defaultTerms}
+              onChange={(e) => setDefaultTerms(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Closing Note
+            </label>
+            <input
+              type="text"
+              required
+              value={closingNote}
+              onChange={(e) => setClosingNote(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={isPending}
+          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+        >
+          Save Profile
+        </button>
+      </form>
+
+      <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-zinc-900">VAT Rates</h2>
+        <form onSubmit={handleAddVat} className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Rate (%)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              required
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              className="w-32 rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Effective From
+            </label>
+            <input
+              type="date"
+              required
+              value={effectiveFrom}
+              onChange={(e) => setEffectiveFrom(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={isPending}
+            className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            Add VAT Rate
+          </button>
+        </form>
+
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500">
+            <tr>
+              <th className="py-2">Rate</th>
+              <th className="py-2">Effective From</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {vatRates.map((v) => (
+              <tr key={v.id}>
+                <td className="py-2 font-medium">{v.rate.toFixed(2)}%</td>
+                <td className="py-2 text-zinc-600">
+                  {new Date(v.effectiveFrom).toISOString().slice(0, 10)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
