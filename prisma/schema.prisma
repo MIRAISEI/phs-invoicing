@@ -134,12 +134,23 @@ enum InvoiceStatus {
   CANCELLED
 }
 
+model InvoiceCounter {
+  series    String @id
+  nextValue Int    @default(1)
+}
+
 model Invoice {
   id                      String        @id @default(cuid())
-  invoiceNumber           String        @unique
+  invoiceNumber           String?       @unique
   status                  InvoiceStatus @default(DRAFT)
   issueDate               DateTime      @default(now())
+  deliveryDate            DateTime?
+  termsDays               Int           @default(30)
   dueDate                 DateTime
+  poNo                    String?
+  poDate                  DateTime?
+  subject                 String?
+  notes                   String?
   customerId              String
   customerNameSnapshot    String
   customerVatSnapshot     String?
@@ -149,8 +160,12 @@ model Invoice {
   subtotal                Decimal       @db.Decimal(12, 2)
   vatAmount               Decimal       @db.Decimal(12, 2)
   total                   Decimal       @db.Decimal(12, 2)
+  balanceDue              Decimal       @default(0) @db.Decimal(12, 2)
   termsSnapshot           String
   closingNoteSnapshot     String
+  pdfR2Key                String?
+  cancelledPdfR2Key       String?
+  cancelReason            String?
   createdById             String
   issuedAt                DateTime?
   cancelledAt             DateTime?

@@ -41,3 +41,20 @@ export async function uploadToR2(
 
   return key;
 }
+
+export async function getSignedR2Url(key: string, expiresInSeconds = 300) {
+  const bucket = process.env.R2_BUCKET_NAME;
+  if (!bucket) {
+    throw new Error("R2_BUCKET_NAME is not configured");
+  }
+
+  const { GetObjectCommand } = await import("@aws-sdk/client-s3");
+  const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+  const client = getR2Client();
+
+  return getSignedUrl(
+    client,
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { expiresIn: expiresInSeconds }
+  );
+}
