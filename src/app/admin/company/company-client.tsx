@@ -2,12 +2,17 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addVatRate, updateCompanyProfile } from "@/actions/admin/company";
+import {
+  addVatRate,
+  updateCompanyProfile,
+  uploadCompanyLogo,
+} from "@/actions/admin/company";
 
 type Profile = {
   name: string;
   vatRegNo: string;
   address: string;
+  logoR2Key: string | null;
   defaultTerms: string;
   closingNote: string;
 } | null;
@@ -79,6 +84,22 @@ export default function CompanyClient({
         return;
       }
       setMessage("VAT rate added.");
+      router.refresh();
+    });
+  }
+
+  function handleUploadLogo(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    const formData = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const res = await uploadCompanyLogo(formData);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setMessage("Company logo uploaded to R2.");
       router.refresh();
     });
   }
@@ -184,6 +205,34 @@ export default function CompanyClient({
         >
           Save Profile
         </button>
+      </form>
+
+      <form
+        onSubmit={handleUploadLogo}
+        className="space-y-3 rounded-xl border border-zinc-200 bg-white p-6"
+      >
+        <h2 className="text-sm font-semibold text-zinc-900">Company Logo (R2)</h2>
+        {profile?.logoR2Key && (
+          <p className="text-xs text-zinc-500">
+            Current R2 key: <span className="font-mono">{profile.logoR2Key}</span>
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="file"
+            name="logo"
+            accept="image/png,image/jpeg,image/webp"
+            required
+            className="text-sm text-zinc-600"
+          />
+          <button
+            type="submit"
+            disabled={isPending}
+            className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            Upload Logo
+          </button>
+        </div>
       </form>
 
       <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
