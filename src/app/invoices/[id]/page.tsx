@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getInvoice } from "@/actions/invoices";
 import { auth } from "@/lib/auth";
-import { AppNav } from "@/components/app-nav";
+import { AppShell } from "@/components/app-nav";
 import InvoiceActions from "./invoice-actions";
 
 export const instant = false;
@@ -20,9 +20,8 @@ export default async function InvoiceDetailPage({
   const isAdmin = session?.user?.role === "ADMIN";
 
   return (
-    <>
-      <AppNav />
-      <div className="mx-auto max-w-4xl space-y-6 p-8">
+    <AppShell>
+      <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-center justify-between print:hidden">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
@@ -133,6 +132,6 @@ export default async function InvoiceDetailPage({
         </div>
       </div>
       </div>
-    </>
+    </AppShell>
   );
 }

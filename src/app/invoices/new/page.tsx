@@ -1,6 +1,6 @@
 import { listCustomers } from "@/actions/customers";
 import { listItems } from "@/actions/items";
-import { AppNav } from "@/components/app-nav";
+import { AppShell } from "@/components/app-nav";
 import NewInvoiceClient from "./new-invoice-client";
 
 export const instant = false;
@@ -11,9 +11,8 @@ export default async function NewInvoicePage() {
   const activeItems = items.filter((i) => i.isActive);
 
   return (
-    <>
-      <AppNav />
+    <AppShell>
       <NewInvoiceClient customers={activeCustomers} items={activeItems} />
-    </>
+    </AppShell>
   );
 }

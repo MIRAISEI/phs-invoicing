@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listInvoices } from "@/actions/invoices";
-import { AppNav } from "@/components/app-nav";
+import { AppShell } from "@/components/app-nav";
 
 export const instant = false;
 
@@ -8,9 +8,8 @@ export default async function InvoicesPage() {
   const invoices = await listInvoices();
 
   return (
-    <>
-      <AppNav />
-      <div className="mx-auto max-w-6xl space-y-6 p-8">
+    <AppShell>
+      <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
@@ -96,6 +95,6 @@ export default async function InvoicesPage() {
         </table>
       </div>
       </div>
-    </>
+    </AppShell>
   );
 }
