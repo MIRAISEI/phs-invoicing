@@ -83,6 +83,13 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
             <Package className="h-4 w-4" />
             Items
           </Link>
+          <Link
+            href="/reports/vat"
+            className="flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+          >
+            <FileText className="h-4 w-4" />
+            VAT Report
+          </Link>
         </nav>
 
         <div className="border-t border-zinc-200 p-4">
