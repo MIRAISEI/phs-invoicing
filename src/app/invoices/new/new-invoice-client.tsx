@@ -3,10 +3,14 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createInvoice } from "@/actions/invoices";
+import { calculateInvoiceTotals } from "@/lib/invoice-math";
 
 type CustomerOption = {
   id: string;
   name: string;
+  vatRegNo: string | null;
+  billingAddress: string;
+  defaultTermsDays: number;
   deliveryAddresses: { id: string; address: string; isDefault: boolean }[];
 };
 
@@ -16,12 +20,17 @@ type ItemOption = {
   description: string;
   unit: string;
   defaultRate: number;
+  vatTreatment: "STANDARD" | "EXEMPT" | "ZERO_RATED";
 };
 
 type Line = {
   itemId: string;
+  code: string;
+  description: string;
+  unit: string;
   quantity: number;
   rate: number;
+  vatTreatment: "STANDARD" | "EXEMPT" | "ZERO_RATED";
 };
 
 export default function NewInvoiceClient({
@@ -37,23 +46,50 @@ export default function NewInvoiceClient({
 
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
   const selectedCustomer = customers.find((c) => c.id === customerId);
-  const [deliveryAddressId, setDeliveryAddressId] = useState(
-    selectedCustomer?.deliveryAddresses[0]?.id ?? ""
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    selectedCustomer?.deliveryAddresses[0]?.address ?? ""
   );
   const [issueDate, setIssueDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
+  const [termsDays, setTermsDays] = useState(
+    selectedCustomer?.defaultTermsDays ?? 30
+  );
+  const [poNo, setPoNo] = useState("");
+  const [subject, setSubject] = useState("");
+  const [notes, setNotes] = useState("");
+
   const [lines, setLines] = useState<Line[]>(
     items[0]
-      ? [{ itemId: items[0].id, quantity: 1, rate: items[0].defaultRate }]
+      ? [
+          {
+            itemId: items[0].id,
+            code: items[0].code,
+            description: items[0].description,
+            unit: items[0].unit,
+            quantity: 1,
+            rate: items[0].defaultRate,
+            vatTreatment: items[0].vatTreatment,
+          },
+        ]
       : []
   );
+
+  const totals = calculateInvoiceTotals(lines, 18);
 
   function addLine() {
     if (!items[0]) return;
     setLines((prev) => [
       ...prev,
-      { itemId: items[0].id, quantity: 1, rate: items[0].defaultRate },
+      {
+        itemId: items[0].id,
+        code: items[0].code,
+        description: items[0].description,
+        unit: items[0].unit,
+        quantity: 1,
+        rate: items[0].defaultRate,
+        vatTreatment: items[0].vatTreatment,
+      },
     ]);
   }
 
@@ -69,8 +105,12 @@ export default function NewInvoiceClient({
     startTransition(async () => {
       const res = await createInvoice({
         customerId,
-        deliveryAddressId,
+        deliveryAddress,
         issueDate,
+        termsDays,
+        poNo,
+        subject,
+        notes,
         lines,
       });
       if (!res.ok) {
@@ -82,15 +122,21 @@ export default function NewInvoiceClient({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-8">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
           New Invoice
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Create a draft invoice. Totals and VAT are calculated automatically.
+          Create a draft invoice. Totals and VAT are calculated with Decimal precision.
         </p>
       </div>
+
+      {selectedCustomer && !selectedCustomer.vatRegNo && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+          Warning: Selected customer has no VAT Reg No. A Tax Invoice normally requires one.
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
@@ -114,9 +160,10 @@ export default function NewInvoiceClient({
                 const nextId = e.target.value;
                 setCustomerId(nextId);
                 const nextCust = customers.find((c) => c.id === nextId);
-                setDeliveryAddressId(
-                  nextCust?.deliveryAddresses[0]?.id ?? ""
+                setDeliveryAddress(
+                  nextCust?.deliveryAddresses[0]?.address ?? ""
                 );
+                setTermsDays(nextCust?.defaultTermsDays ?? 30);
               }}
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             >
@@ -132,18 +179,13 @@ export default function NewInvoiceClient({
             <label className="mb-1 block text-xs font-medium text-zinc-700">
               Delivery Address
             </label>
-            <select
-              value={deliveryAddressId}
-              onChange={(e) => setDeliveryAddressId(e.target.value)}
+            <input
+              type="text"
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder="Delivery address"
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
-            >
-              <option value="">Default / None</option>
-              {selectedCustomer?.deliveryAddresses.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.address}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>
@@ -158,6 +200,58 @@ export default function NewInvoiceClient({
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             />
           </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Terms (days)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={termsDays}
+              onChange={(e) => setTermsDays(Number(e.target.value))}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              PO No
+            </label>
+            <input
+              type="text"
+              value={poNo}
+              onChange={(e) => setPoNo(e.target.value)}
+              placeholder="Optional PO number"
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Subject
+            </label>
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Optional subject"
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-700">
+            Notes
+          </label>
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="PO No, Contract Ref, Attn..."
+            className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+          />
         </div>
 
         <div className="space-y-3">
@@ -173,17 +267,22 @@ export default function NewInvoiceClient({
           </div>
 
           {lines.map((line, idx) => (
-            <div key={idx} className="grid gap-3 sm:grid-cols-4">
+            <div key={idx} className="grid gap-3 sm:grid-cols-6">
               <select
                 value={line.itemId}
                 onChange={(e) => {
                   const item = items.find((i) => i.id === e.target.value);
+                  if (!item) return;
                   updateLine(idx, {
-                    itemId: e.target.value,
-                    rate: item?.defaultRate ?? 0,
+                    itemId: item.id,
+                    code: item.code,
+                    description: item.description,
+                    unit: item.unit,
+                    rate: item.defaultRate,
+                    vatTreatment: item.vatTreatment,
                   });
                 }}
-                className="rounded-lg border border-zinc-300 px-3 py-2 text-sm sm:col-span-2"
+                className="rounded-lg border border-zinc-300 px-3 py-2 text-sm sm:col-span-3"
               >
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -205,7 +304,7 @@ export default function NewInvoiceClient({
               <input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 value={line.rate}
                 onChange={(e) =>
                   updateLine(idx, { rate: Number(e.target.value) })
@@ -213,8 +312,28 @@ export default function NewInvoiceClient({
                 placeholder="Rate"
                 className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
               />
+              <div className="flex items-center justify-end text-sm font-medium text-zinc-900">
+                {totals.lines[idx]?.lineTotal ?? "0.00"}
+              </div>
             </div>
           ))}
+        </div>
+
+        <div className="flex justify-end border-t border-zinc-200 pt-4 text-sm">
+          <div className="w-64 space-y-1">
+            <div className="flex justify-between text-zinc-600">
+              <span>Sub Total</span>
+              <span>{totals.subtotal}</span>
+            </div>
+            <div className="flex justify-between text-zinc-600">
+              <span>VAT (18%)</span>
+              <span>{totals.vatAmount}</span>
+            </div>
+            <div className="flex justify-between font-bold text-zinc-900">
+              <span>Total</span>
+              <span>Rs{totals.total}</span>
+            </div>
+          </div>
         </div>
 
         <button
