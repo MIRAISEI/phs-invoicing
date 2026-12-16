@@ -120,3 +120,58 @@ export async function addDeliveryAddress(input: unknown) {
   revalidatePath("/customers");
   return { ok: true as const };
 }
+
+export async function importCustomersCsv(csvText: string) {
+  await requireAuth();
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return {
+      ok: false as const,
+      error: "CSV must include a header row and at least one data row.",
+    };
+  }
+
+  let imported = 0;
+  for (const line of lines.slice(1)) {
+    const [
+      name = "",
+      vatRegNo = "",
+      billingAddress = "",
+      defaultTermsDays = "30",
+      supplierCode = "",
+      attentionPerson = "",
+      invoiceCode = "",
+    ] = line.split(",").map((c) => c.trim());
+
+    const parsed = customerSchema.safeParse({
+      name,
+      vatRegNo,
+      billingAddress,
+      defaultTermsDays,
+      supplierCode,
+      attentionPerson,
+      invoiceCode,
+    });
+    if (!parsed.success) continue;
+
+    await prisma.customer.create({
+      data: {
+        name: parsed.data.name,
+        vatRegNo: parsed.data.vatRegNo || null,
+        billingAddress: parsed.data.billingAddress,
+        defaultTermsDays: parsed.data.defaultTermsDays,
+        supplierCode: parsed.data.supplierCode || null,
+        attentionPerson: parsed.data.attentionPerson || null,
+        invoiceCode: parsed.data.invoiceCode || null,
+      },
+    });
+    imported++;
+  }
+
+  revalidatePath("/customers");
+  return { ok: true as const, imported };
+}

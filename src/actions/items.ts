@@ -81,3 +81,48 @@ export async function toggleItemActive(id: string, isActive: boolean) {
   revalidatePath("/items");
   return { ok: true as const };
 }
+
+export async function importItemsCsv(csvText: string) {
+  await requireAuth();
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return {
+      ok: false as const,
+      error: "CSV must include a header row and at least one data row.",
+    };
+  }
+
+  let imported = 0;
+  for (const line of lines.slice(1)) {
+    const [
+      code = "",
+      description = "",
+      unit = "PAC",
+      defaultRate = "0",
+      vatTreatment = "STANDARD",
+    ] = line.split(",").map((c) => c.trim());
+
+    const parsed = itemSchema.safeParse({
+      code,
+      description,
+      unit,
+      defaultRate,
+      vatTreatment,
+    });
+    if (!parsed.success) continue;
+
+    await prisma.item.upsert({
+      where: { code: parsed.data.code },
+      update: parsed.data,
+      create: parsed.data,
+    });
+    imported++;
+  }
+
+  revalidatePath("/items");
+  return { ok: true as const, imported };
+}
