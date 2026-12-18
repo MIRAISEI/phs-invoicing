@@ -42,20 +42,31 @@ export async function createCustomer(input: unknown) {
     };
   }
 
-  await prisma.customer.create({
+  const count = await prisma.customer.count();
+  const customerCode = `CUST-${String(count + 1).padStart(4, "0")}`;
+
+  const customer = await prisma.customer.create({
     data: {
+      customerCode,
       name: parsed.data.name,
       vatRegNo: parsed.data.vatRegNo || null,
       billingAddress: parsed.data.billingAddress,
       defaultTermsDays: parsed.data.defaultTermsDays,
       supplierCode: parsed.data.supplierCode || null,
       attentionPerson: parsed.data.attentionPerson || null,
+      contactNumber: parsed.data.contactNumber || null,
       invoiceCode: parsed.data.invoiceCode || null,
+    },
+    include: {
+      deliveryAddresses: {
+        where: { isActive: true },
+        orderBy: { isDefault: "desc" },
+      },
     },
   });
 
   revalidatePath("/customers");
-  return { ok: true as const };
+  return { ok: true as const, customer };
 }
 
 export async function updateCustomer(id: string, input: unknown) {
@@ -77,6 +88,7 @@ export async function updateCustomer(id: string, input: unknown) {
       defaultTermsDays: parsed.data.defaultTermsDays,
       supplierCode: parsed.data.supplierCode || null,
       attentionPerson: parsed.data.attentionPerson || null,
+      contactNumber: parsed.data.contactNumber || null,
       invoiceCode: parsed.data.invoiceCode || null,
     },
   });

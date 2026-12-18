@@ -11,6 +11,7 @@ export const customerSchema = z.object({
     .default(30),
   supplierCode: z.string().trim().optional().or(z.literal("")),
   attentionPerson: z.string().trim().optional().or(z.literal("")),
+  contactNumber: z.string().trim().optional().or(z.literal("")),
   invoiceCode: z.string().trim().optional().or(z.literal("")),
 });
 

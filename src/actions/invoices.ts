@@ -236,7 +236,7 @@ export async function issueInvoice(id: string) {
       tx.companyProfile.findUnique({ where: { id: "default" } }),
     ]);
 
-    const series = customer?.invoiceCode || "INV";
+    const series = customer?.customerCode || customer?.invoiceCode || "INV";
     await tx.invoiceCounter.upsert({
       where: { series },
       update: {},

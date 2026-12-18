@@ -71,12 +71,14 @@ model VatRate {
 
 model Customer {
   id                String            @id @default(cuid())
+  customerCode      String?           @unique
   name              String
   vatRegNo          String?
   billingAddress    String
   defaultTermsDays  Int               @default(30)
   supplierCode      String?
   attentionPerson   String?
+  contactNumber     String?
   invoiceCode       String?
   isActive          Boolean           @default(true)
   createdAt         DateTime          @default(now())
