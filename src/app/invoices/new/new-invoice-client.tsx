@@ -31,6 +31,8 @@ type Line = {
   quantity: number;
   rate: number;
   vatTreatment: "STANDARD" | "EXEMPT" | "ZERO_RATED";
+  discountType?: "PERCENTAGE" | "FLAT" | null;
+  discountValue?: number;
 };
 
 export default function NewInvoiceClient({
@@ -60,6 +62,18 @@ export default function NewInvoiceClient({
   const [subject, setSubject] = useState("");
   const [notes, setNotes] = useState("");
 
+  const [billDiscountType, setBillDiscountType] = useState<
+    "PERCENTAGE" | "FLAT" | ""
+  >("");
+  const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
+  const [editingDiscountIdx, setEditingDiscountIdx] = useState<number | null>(
+    null
+  );
+  const [paymentReceived, setPaymentReceived] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<"FULL" | "PARTIAL">("FULL");
+  const [partialPaidAmount, setPartialPaidAmount] = useState<number>(0);
+  const [paymentToastOpen, setPaymentToastOpen] = useState(false);
+
   const [lines, setLines] = useState<Line[]>(
     items[0]
       ? [
@@ -71,12 +85,17 @@ export default function NewInvoiceClient({
             quantity: 1,
             rate: items[0].defaultRate,
             vatTreatment: items[0].vatTreatment,
+            discountType: null,
+            discountValue: 0,
           },
         ]
       : []
   );
 
-  const totals = calculateInvoiceTotals(lines, 18);
+  const totals = calculateInvoiceTotals(lines, 18, {
+    discountType: billDiscountType || null,
+    discountValue: billDiscountValue,
+  });
 
   function addLine() {
     if (!items[0]) return;
@@ -104,6 +123,12 @@ export default function NewInvoiceClient({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
+      const effectivePaidAmount = !paymentReceived
+        ? 0
+        : paymentMode === "FULL"
+          ? Number(totals.total)
+          : partialPaidAmount;
+
       const res = await createInvoice({
         customerId,
         deliveryAddress,
@@ -112,6 +137,9 @@ export default function NewInvoiceClient({
         poNo,
         subject,
         notes,
+        discountType: billDiscountType || null,
+        discountValue: billDiscountValue,
+        paidAmount: effectivePaidAmount,
         lines,
       });
       if (!res.ok) {
@@ -333,19 +361,141 @@ export default function NewInvoiceClient({
                 placeholder="Rate"
                 className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
               />
-              <div className="flex items-center justify-end text-sm font-medium text-zinc-900">
-                {totals.lines[idx]?.lineTotal ?? "0.00"}
+              <div className="relative flex items-center justify-end gap-2 text-sm font-medium text-zinc-900">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingDiscountIdx(
+                      editingDiscountIdx === idx ? null : idx
+                    )
+                  }
+                  className="rounded-full border border-zinc-300 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                >
+                  {line.discountValue && line.discountValue > 0
+                    ? line.discountType === "PERCENTAGE"
+                      ? `${line.discountValue}% off`
+                      : `Rs${line.discountValue} off`
+                    : "Set Discount"}
+                </button>
+                <span>{totals.lines[idx]?.lineTotal ?? "0.00"}</span>
+
+                {editingDiscountIdx === idx && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-zinc-200 bg-white p-4 text-left shadow-xl">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-xs font-semibold text-zinc-900">
+                        Item Discount ({line.code})
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDiscountIdx(null)}
+                        className="text-xs text-zinc-500 hover:text-zinc-900"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="space-y-2.5">
+                      <select
+                        value={line.discountType ?? "PERCENTAGE"}
+                        onChange={(e) =>
+                          updateLine(idx, {
+                            discountType: e.target.value as
+                              | "PERCENTAGE"
+                              | "FLAT",
+                          })
+                        }
+                        className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                      >
+                        <option value="PERCENTAGE">Percentage (%)</option>
+                        <option value="FLAT">Amount (Flat)</option>
+                      </select>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={line.discountValue ?? 0}
+                        onChange={(e) =>
+                          updateLine(idx, {
+                            discountType: line.discountType ?? "PERCENTAGE",
+                            discountValue: Number(e.target.value),
+                          })
+                        }
+                        placeholder="Discount amount or %"
+                        className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateLine(idx, {
+                              discountType: null,
+                              discountValue: 0,
+                            });
+                            setEditingDiscountIdx(null);
+                          }}
+                          className="rounded-lg border border-zinc-300 px-2.5 py-1 text-xs"
+                        >
+                          Clear
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDiscountIdx(null)}
+                          className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
 
-        <div className="flex justify-end border-t border-zinc-200 pt-4 text-sm">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-zinc-200 pt-4 text-sm">
+          <div className="flex items-end gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700">
+                Bill Discount
+              </label>
+              <select
+                value={billDiscountType}
+                onChange={(e) =>
+                  setBillDiscountType(
+                    e.target.value as "PERCENTAGE" | "FLAT" | ""
+                  )
+                }
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
+              >
+                <option value="">None</option>
+                <option value="PERCENTAGE">Percentage (%)</option>
+                <option value="FLAT">Flat (Rs)</option>
+              </select>
+            </div>
+            {billDiscountType && (
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={billDiscountValue}
+                onChange={(e) => setBillDiscountValue(Number(e.target.value))}
+                placeholder="Value"
+                className="w-28 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
+              />
+            )}
+          </div>
+
           <div className="w-64 space-y-1">
             <div className="flex justify-between text-zinc-600">
               <span>Sub Total</span>
               <span>{totals.subtotal}</span>
             </div>
+            {Number(totals.discountAmount) > 0 && (
+              <div className="flex justify-between text-zinc-600">
+                <span>Bill Discount</span>
+                <span>-{totals.discountAmount}</span>
+              </div>
+            )}
             <div className="flex justify-between text-zinc-600">
               <span>VAT (18%)</span>
               <span>{totals.vatAmount}</span>
@@ -354,16 +504,119 @@ export default function NewInvoiceClient({
               <span>Total</span>
               <span>Rs{totals.total}</span>
             </div>
+            {paymentReceived && (
+              <>
+                <div className="flex justify-between text-emerald-700">
+                  <span>Paid</span>
+                  <span>
+                    Rs
+                    {(paymentMode === "FULL"
+                      ? Number(totals.total)
+                      : partialPaidAmount
+                    ).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-semibold text-zinc-900">
+                  <span>Balance Due</span>
+                  <span>
+                    Rs
+                    {Math.max(
+                      0,
+                      Number(totals.total) -
+                        (paymentMode === "FULL"
+                          ? Number(totals.total)
+                          : partialPaidAmount)
+                    ).toFixed(2)}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isPending || lines.length === 0}
-          className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-        >
-          {isPending ? "Creating..." : "Create Draft Invoice"}
-        </button>
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
+            <input
+              type="checkbox"
+              checked={paymentReceived}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setPaymentReceived(checked);
+                setPaymentToastOpen(checked);
+              }}
+              className="h-4 w-4 rounded border-zinc-300"
+            />
+            Payment Received
+          </label>
+
+          {paymentToastOpen && (
+            <div className="absolute bottom-full left-0 z-50 mb-2 w-80 rounded-xl border border-zinc-200 bg-white p-4 shadow-xl">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-zinc-900">
+                  Payment Details
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPaymentToastOpen(false)}
+                  className="text-xs text-zinc-500 hover:text-zinc-900"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="space-y-2.5 text-xs">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="paymentMode"
+                    checked={paymentMode === "FULL"}
+                    onChange={() => setPaymentMode("FULL")}
+                  />
+                  Full Payment Received (Rs{totals.total})
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="paymentMode"
+                    checked={paymentMode === "PARTIAL"}
+                    onChange={() => setPaymentMode("PARTIAL")}
+                  />
+                  Partial Payment
+                </label>
+                {paymentMode === "PARTIAL" && (
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max={Number(totals.total)}
+                    value={partialPaidAmount}
+                    onChange={(e) =>
+                      setPartialPaidAmount(Number(e.target.value))
+                    }
+                    placeholder="Paid amount (Rs)"
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                  />
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentToastOpen(false)}
+                    className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isPending || lines.length === 0}
+            className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {isPending ? "Creating..." : "Create Draft Invoice"}
+          </button>
+        </div>
       </form>
     </div>
   );
