@@ -119,11 +119,10 @@ export default function ItemsClient({
       >
         <input
           type="text"
-          required
-          placeholder="Code (e.g. F004498)"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+          readOnly
+          value={`ITEM-${String(initialItems.length + 1).padStart(4, "0")}`}
+          title="Auto-generated Item Code"
+          className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm text-zinc-500"
         />
         <input
           type="text"

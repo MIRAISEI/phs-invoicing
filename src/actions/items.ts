@@ -37,15 +37,24 @@ export async function createItem(input: unknown) {
     };
   }
 
+  const count = await prisma.item.count();
+  const code =
+    parsed.data.code && parsed.data.code.length > 0
+      ? parsed.data.code
+      : `ITEM-${String(count + 1).padStart(4, "0")}`;
+
   const existing = await prisma.item.findUnique({
-    where: { code: parsed.data.code },
+    where: { code },
   });
   if (existing) {
     return { ok: false as const, error: "An item with this code already exists." };
   }
 
   const item = await prisma.item.create({
-    data: parsed.data,
+    data: {
+      ...parsed.data,
+      code,
+    },
   });
 
   revalidatePath("/items");
