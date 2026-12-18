@@ -46,8 +46,9 @@ export default function NewInvoiceClient({
 
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
   const selectedCustomer = customers.find((c) => c.id === customerId);
+  const [useDifferentDelivery, setUseDifferentDelivery] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState(
-    selectedCustomer?.deliveryAddresses[0]?.address ?? ""
+    selectedCustomer?.billingAddress ?? ""
   );
   const [issueDate, setIssueDate] = useState(
     new Date().toISOString().slice(0, 10)
@@ -160,9 +161,9 @@ export default function NewInvoiceClient({
                 const nextId = e.target.value;
                 setCustomerId(nextId);
                 const nextCust = customers.find((c) => c.id === nextId);
-                setDeliveryAddress(
-                  nextCust?.deliveryAddresses[0]?.address ?? ""
-                );
+                if (!useDifferentDelivery) {
+                  setDeliveryAddress(nextCust?.billingAddress ?? "");
+                }
                 setTermsDays(nextCust?.defaultTermsDays ?? 30);
               }}
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
@@ -181,11 +182,31 @@ export default function NewInvoiceClient({
             </label>
             <input
               type="text"
+              readOnly={!useDifferentDelivery}
               value={deliveryAddress}
               onChange={(e) => setDeliveryAddress(e.target.value)}
               placeholder="Delivery address"
-              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+              className={`w-full rounded-lg border px-3 py-2 text-sm ${
+                useDifferentDelivery
+                  ? "border-zinc-300 bg-white text-zinc-900"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-500"
+              }`}
             />
+            <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+              <input
+                type="checkbox"
+                checked={useDifferentDelivery}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setUseDifferentDelivery(checked);
+                  if (!checked) {
+                    setDeliveryAddress(selectedCustomer?.billingAddress ?? "");
+                  }
+                }}
+                className="h-3.5 w-3.5 rounded border-zinc-300"
+              />
+              Use different address to deliver
+            </label>
           </div>
 
           <div>
