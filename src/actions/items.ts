@@ -125,9 +125,9 @@ export async function importItemsCsv(csvText: string) {
     if (!parsed.success) continue;
 
     await prisma.item.upsert({
-      where: { code: parsed.data.code },
-      update: parsed.data,
-      create: parsed.data,
+      where: { code },
+      update: { ...parsed.data, code },
+      create: { ...parsed.data, code },
     });
     imported++;
   }

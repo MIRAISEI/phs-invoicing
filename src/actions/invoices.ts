@@ -85,10 +85,16 @@ export async function createInvoice(input: unknown) {
   }
 
   const vatRate = vatRateRecord ? Number(vatRateRecord.rate) : 18;
-  const totals = calculateInvoiceTotals(parsed.data.lines, vatRate);
+  const totals = calculateInvoiceTotals(parsed.data.lines, vatRate, {
+    discountType: parsed.data.discountType,
+    discountValue: parsed.data.discountValue,
+  });
 
   const dueDate = new Date(parsed.data.issueDate);
   dueDate.setDate(dueDate.getDate() + parsed.data.termsDays);
+
+  const paidAmount = Math.min(Number(totals.total), parsed.data.paidAmount ?? 0);
+  const balanceDue = Math.max(0, Number(totals.total) - paidAmount).toFixed(2);
 
   const created = await prisma.invoice.create({
     data: {
@@ -109,9 +115,13 @@ export async function createInvoice(input: unknown) {
       deliveryAddressSnapshot: parsed.data.deliveryAddress || null,
       vatRateSnapshot: vatRate,
       subtotal: totals.subtotal,
+      discountType: parsed.data.discountType ?? null,
+      discountValue: parsed.data.discountValue ?? 0,
+      discountAmount: totals.discountAmount,
       vatAmount: totals.vatAmount,
       total: totals.total,
-      balanceDue: totals.balanceDue,
+      paidAmount: paidAmount.toFixed(2),
+      balanceDue,
       termsSnapshot: company?.defaultTerms ?? "Pay within 30 days",
       closingNoteSnapshot: company?.closingNote ?? "Thanks for your business.",
       createdById: user.id,
@@ -123,6 +133,8 @@ export async function createInvoice(input: unknown) {
           unitSnapshot: line.unit,
           quantity: line.quantity,
           rate: line.rate,
+          discountType: line.discountType ?? null,
+          discountValue: line.discountValue ?? 0,
           vatTreatmentSnapshot: line.vatTreatment,
           lineTotal: totals.lines[idx].lineTotal,
         })),
