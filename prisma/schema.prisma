@@ -107,6 +107,7 @@ model Item {
   unit         String
   defaultRate  Decimal      @db.Decimal(12, 2)
   vatTreatment VatTreatment @default(STANDARD)
+  imageR2Key   String?
   isActive     Boolean      @default(true)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt

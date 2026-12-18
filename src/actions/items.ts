@@ -44,12 +44,12 @@ export async function createItem(input: unknown) {
     return { ok: false as const, error: "An item with this code already exists." };
   }
 
-  await prisma.item.create({
+  const item = await prisma.item.create({
     data: parsed.data,
   });
 
   revalidatePath("/items");
-  return { ok: true as const };
+  return { ok: true as const, id: item.id };
 }
 
 export async function updateItem(id: string, input: unknown) {
@@ -125,4 +125,44 @@ export async function importItemsCsv(csvText: string) {
 
   revalidatePath("/items");
   return { ok: true as const, imported };
+}
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+export async function uploadItemImage(itemId: string, formData: FormData) {
+  await requireAuth();
+  const file = formData.get("image");
+
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false as const, error: "Please select an image file." };
+  }
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    return {
+      ok: false as const,
+      error: "Only PNG, JPEG, or WEBP images are allowed.",
+    };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return { ok: false as const, error: "Image must be 2 MB or smaller." };
+  }
+
+  const ext = file.type.split("/")[1] || "png";
+  const key = `items/${itemId}-${Date.now()}.${ext}`;
+  const buffer = Buffer.from(await file.arrayBuffer());
+
+  const { uploadToR2 } = await import("@/lib/r2");
+  await uploadToR2(key, buffer, file.type);
+
+  await prisma.item.update({
+    where: { id: itemId },
+    data: { imageR2Key: key },
+  });
+
+  revalidatePath("/items");
+  return { ok: true as const, imageR2Key: key };
 }

@@ -2,7 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { createItem, toggleItemActive } from "@/actions/items";
+import {
+  createItem,
+  toggleItemActive,
+  uploadItemImage,
+} from "@/actions/items";
 
 type ItemRow = {
   id: string;
@@ -11,6 +15,7 @@ type ItemRow = {
   unit: string;
   defaultRate: number;
   vatTreatment: "STANDARD" | "EXEMPT" | "ZERO_RATED";
+  imageR2Key: string | null;
   isActive: boolean;
 };
 
@@ -31,6 +36,7 @@ export default function ItemsClient({
   const [vatTreatment, setVatTreatment] = useState<
     "STANDARD" | "EXEMPT" | "ZERO_RATED"
   >("STANDARD");
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   const filtered = initialItems.filter(
     (item) =>
@@ -53,11 +59,17 @@ export default function ItemsClient({
         setError(res.error);
         return;
       }
+      if (imageFile) {
+        const fd = new FormData();
+        fd.append("image", imageFile);
+        await uploadItemImage(res.id, fd);
+      }
       setCode("");
       setDescription("");
       setUnit("PAC");
       setDefaultRate("");
       setVatTreatment("STANDARD");
+      setImageFile(null);
       router.refresh();
     });
   }
@@ -65,6 +77,21 @@ export default function ItemsClient({
   function handleToggle(item: ItemRow) {
     startTransition(async () => {
       await toggleItemActive(item.id, !item.isActive);
+      router.refresh();
+    });
+  }
+
+  function handleImageUpload(itemId: string, file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    const formData = new FormData();
+    formData.append("image", file);
+    startTransition(async () => {
+      const res = await uploadItemImage(itemId, formData);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -138,6 +165,14 @@ export default function ItemsClient({
             <option value="EXEMPT">EXEMPT</option>
             <option value="ZERO_RATED">ZERO_RATED</option>
           </select>
+        </div>
+        <div className="flex gap-2 sm:col-span-2">
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+            className="w-full rounded-lg border border-zinc-300 px-2 py-1.5 text-xs text-zinc-600"
+          />
           <button
             type="submit"
             disabled={isPending}
@@ -167,6 +202,7 @@ export default function ItemsClient({
               <th className="px-6 py-3">Unit</th>
               <th className="px-6 py-3">Default Rate</th>
               <th className="px-6 py-3">VAT</th>
+              <th className="px-6 py-3">Image</th>
               <th className="px-6 py-3">Status</th>
               <th className="px-6 py-3 text-right">Actions</th>
             </tr>
@@ -189,6 +225,19 @@ export default function ItemsClient({
                   <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
                     {item.vatTreatment}
                   </span>
+                </td>
+                <td className="px-6 py-3 text-xs">
+                  <label className="cursor-pointer font-medium text-zinc-700 hover:underline">
+                    {item.imageR2Key ? "Replace" : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleImageUpload(item.id, e.target.files?.[0])
+                      }
+                    />
+                  </label>
                 </td>
                 <td className="px-6 py-3">
                   <span
