@@ -5,24 +5,37 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/rbac";
 import {
   companyProfileSchema,
+  ssclCategorySchema,
   vatRateSchema,
 } from "@/lib/validations/company";
 
 export async function getCompanyProfile() {
   await requireRole(["ADMIN"]);
 
-  const [profile, vatRates] = await Promise.all([
+  const [profile, vatRates, ssclCategories] = await Promise.all([
     prisma.companyProfile.findUnique({ where: { id: "default" } }),
     prisma.vatRate.findMany({ orderBy: { effectiveFrom: "desc" } }),
+    prisma.ssclCategory.findMany({ orderBy: { name: "asc" } }),
   ]);
 
   return {
-    profile,
+    profile: profile
+      ? {
+          ...profile,
+          ssclRate: Number(profile.ssclRate),
+        }
+      : null,
     vatRates: vatRates.map((v) => ({
       id: v.id,
       rate: Number(v.rate),
       effectiveFrom: v.effectiveFrom,
       createdAt: v.createdAt,
+    })),
+    ssclCategories: ssclCategories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      liablePct: Number(c.liablePct),
+      isActive: c.isActive,
     })),
   };
 }
@@ -110,4 +123,35 @@ export async function uploadCompanyLogo(formData: FormData) {
 
   revalidatePath("/admin/company");
   return { ok: true as const, logoR2Key: key };
+}
+
+export async function addSsclCategory(input: unknown) {
+  await requireRole(["ADMIN"]);
+  const parsed = ssclCategorySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Invalid input",
+    };
+  }
+
+  await prisma.ssclCategory.create({
+    data: {
+      name: parsed.data.name,
+      liablePct: parsed.data.liablePct,
+    },
+  });
+
+  revalidatePath("/admin/company");
+  return { ok: true as const };
+}
+
+export async function toggleSsclCategory(id: string, isActive: boolean) {
+  await requireRole(["ADMIN"]);
+  await prisma.ssclCategory.update({
+    where: { id },
+    data: { isActive },
+  });
+  revalidatePath("/admin/company");
+  return { ok: true as const };
 }

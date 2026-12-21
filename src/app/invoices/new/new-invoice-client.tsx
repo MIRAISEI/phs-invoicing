@@ -35,12 +35,24 @@ type Line = {
   discountValue?: number;
 };
 
+type SsclCategoryOption = {
+  id: string;
+  name: string;
+  liablePct: number;
+};
+
 export default function NewInvoiceClient({
   customers,
   items,
+  ssclEnabledDefault,
+  ssclRate,
+  ssclCategories,
 }: {
   customers: CustomerOption[];
   items: ItemOption[];
+  ssclEnabledDefault: boolean;
+  ssclRate: number;
+  ssclCategories: SsclCategoryOption[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -69,6 +81,15 @@ export default function NewInvoiceClient({
   const [editingDiscountIdx, setEditingDiscountIdx] = useState<number | null>(
     null
   );
+
+  const [ssclEnabled, setSsclEnabled] = useState(ssclEnabledDefault);
+  const [ssclCategoryId, setSsclCategoryId] = useState(
+    ssclCategories[0]?.id ?? ""
+  );
+  const selectedSsclCategory = ssclCategories.find(
+    (c) => c.id === ssclCategoryId
+  );
+
   const [paymentReceived, setPaymentReceived] = useState(false);
   const [paymentMode, setPaymentMode] = useState<"FULL" | "PARTIAL">("FULL");
   const [partialPaidAmount, setPartialPaidAmount] = useState<number>(0);
@@ -92,10 +113,19 @@ export default function NewInvoiceClient({
       : []
   );
 
-  const totals = calculateInvoiceTotals(lines, 18, {
-    discountType: billDiscountType || null,
-    discountValue: billDiscountValue,
-  });
+  const totals = calculateInvoiceTotals(
+    lines,
+    18,
+    {
+      discountType: billDiscountType || null,
+      discountValue: billDiscountValue,
+    },
+    {
+      enabled: Boolean(ssclEnabled && selectedSsclCategory),
+      liablePct: selectedSsclCategory?.liablePct ?? 0,
+      ssclRate,
+    }
+  );
 
   function addLine() {
     if (!items[0]) return;
@@ -139,6 +169,8 @@ export default function NewInvoiceClient({
         notes,
         discountType: billDiscountType || null,
         discountValue: billDiscountValue,
+        ssclEnabled,
+        ssclCategoryId,
         paidAmount: effectivePaidAmount,
         lines,
       });
@@ -265,13 +297,13 @@ export default function NewInvoiceClient({
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
-              PO No
+              Customer PO No.
             </label>
             <input
               type="text"
               value={poNo}
               onChange={(e) => setPoNo(e.target.value)}
-              placeholder="Optional PO number"
+              placeholder="Optional Customer PO No."
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             />
           </div>
@@ -483,17 +515,54 @@ export default function NewInvoiceClient({
                 className="w-28 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
               />
             )}
+
+            <div className="ml-4 flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-700">
+                <input
+                  type="checkbox"
+                  checked={ssclEnabled}
+                  onChange={(e) => setSsclEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-zinc-300"
+                />
+                SSCL
+              </label>
+              {ssclEnabled && (
+                <select
+                  value={ssclCategoryId}
+                  onChange={(e) => setSsclCategoryId(e.target.value)}
+                  className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
+                >
+                  {ssclCategories.length === 0 ? (
+                    <option value="">No categories</option>
+                  ) : (
+                    ssclCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.liablePct}%)
+                      </option>
+                    ))
+                  )}
+                </select>
+              )}
+            </div>
           </div>
 
-          <div className="w-64 space-y-1">
+          <div className="w-72 space-y-1">
             <div className="flex justify-between text-zinc-600">
               <span>Sub Total</span>
               <span>{totals.subtotal}</span>
             </div>
             {Number(totals.discountAmount) > 0 && (
               <div className="flex justify-between text-zinc-600">
-                <span>Bill Discount</span>
+                <span>Discount</span>
                 <span>-{totals.discountAmount}</span>
+              </div>
+            )}
+            {ssclEnabled && selectedSsclCategory && (
+              <div className="flex justify-between text-zinc-600">
+                <span>
+                  SSCL ({selectedSsclCategory.name}, {selectedSsclCategory.liablePct}% × {ssclRate}%)
+                </span>
+                <span>{totals.ssclAmount}</span>
               </div>
             )}
             <div className="flex justify-between text-zinc-600">
@@ -501,7 +570,7 @@ export default function NewInvoiceClient({
               <span>{totals.vatAmount}</span>
             </div>
             <div className="flex justify-between font-bold text-zinc-900">
-              <span>Total</span>
+              <span>Grand Total</span>
               <span>Rs{totals.total}</span>
             </div>
             {paymentReceived && (

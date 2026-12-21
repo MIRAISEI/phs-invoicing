@@ -24,6 +24,8 @@ export const createInvoiceSchema = z.object({
   notes: z.string().trim().optional().or(z.literal("")),
   discountType: z.enum(["PERCENTAGE", "FLAT"]).optional().nullable(),
   discountValue: z.coerce.number().min(0).default(0),
+  ssclEnabled: z.boolean().default(false),
+  ssclCategoryId: z.string().optional().or(z.literal("")),
   paidAmount: z.coerce.number().min(0).default(0),
   lines: z.array(invoiceLineSchema).min(1, "At least one line is required"),
 });

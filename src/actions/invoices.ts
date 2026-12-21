@@ -71,13 +71,18 @@ export async function createInvoice(input: unknown) {
     };
   }
 
-  const [customer, company, vatRateRecord] = await Promise.all([
+  const [customer, company, vatRateRecord, ssclCategory] = await Promise.all([
     prisma.customer.findUnique({ where: { id: parsed.data.customerId } }),
     prisma.companyProfile.findUnique({ where: { id: "default" } }),
     prisma.vatRate.findFirst({
       where: { effectiveFrom: { lte: parsed.data.issueDate } },
       orderBy: { effectiveFrom: "desc" },
     }),
+    parsed.data.ssclEnabled && parsed.data.ssclCategoryId
+      ? prisma.ssclCategory.findUnique({
+          where: { id: parsed.data.ssclCategoryId },
+        })
+      : Promise.resolve(null),
   ]);
 
   if (!customer) {
@@ -85,21 +90,42 @@ export async function createInvoice(input: unknown) {
   }
 
   const vatRate = vatRateRecord ? Number(vatRateRecord.rate) : 18;
-  const totals = calculateInvoiceTotals(parsed.data.lines, vatRate, {
-    discountType: parsed.data.discountType,
-    discountValue: parsed.data.discountValue,
-  });
+  const ssclRate = company ? Number(company.ssclRate) : 2.5;
+  const ssclLiablePct = ssclCategory ? Number(ssclCategory.liablePct) : 0;
+  const ssclEnabled = Boolean(parsed.data.ssclEnabled && ssclCategory);
+
+  const totals = calculateInvoiceTotals(
+    parsed.data.lines,
+    vatRate,
+    {
+      discountType: parsed.data.discountType,
+      discountValue: parsed.data.discountValue,
+    },
+    {
+      enabled: ssclEnabled,
+      liablePct: ssclLiablePct,
+      ssclRate,
+    }
+  );
 
   const dueDate = new Date(parsed.data.issueDate);
   dueDate.setDate(dueDate.getDate() + parsed.data.termsDays);
 
   const paidAmount = Math.min(Number(totals.total), parsed.data.paidAmount ?? 0);
-  const balanceDue = Math.max(0, Number(totals.total) - paidAmount).toFixed(2);
+  const balanceDueNum = Math.max(0, Number(totals.total) - paidAmount);
+  const balanceDue = balanceDueNum.toFixed(2);
+  const paymentStatus =
+    balanceDueNum === 0 && Number(totals.total) > 0
+      ? "PAID"
+      : paidAmount > 0
+        ? "PARTIALLY_PAID"
+        : "UNPAID";
 
   const created = await prisma.invoice.create({
     data: {
       invoiceNumber: null,
       status: "DRAFT",
+      paymentStatus,
       issueDate: parsed.data.issueDate,
       deliveryDate: parsed.data.deliveryDate ?? null,
       termsDays: parsed.data.termsDays,
@@ -118,6 +144,11 @@ export async function createInvoice(input: unknown) {
       discountType: parsed.data.discountType ?? null,
       discountValue: parsed.data.discountValue ?? 0,
       discountAmount: totals.discountAmount,
+      ssclEnabled,
+      ssclCategoryNameSnapshot: ssclCategory?.name ?? null,
+      ssclLiablePctSnapshot: ssclLiablePct,
+      ssclRateSnapshot: ssclRate,
+      ssclAmount: totals.ssclAmount,
       vatAmount: totals.vatAmount,
       total: totals.total,
       paidAmount: paidAmount.toFixed(2),

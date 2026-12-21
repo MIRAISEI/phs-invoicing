@@ -17,14 +17,21 @@ export type BillDiscount = {
   discountValue?: number | string | null;
 };
 
+export type SsclInput = {
+  enabled: boolean;
+  liablePct: number | string;
+  ssclRate: number | string;
+};
+
 export function calculateInvoiceTotals(
   lines: InvoiceMathLine[],
   vatRatePercent: number | string,
-  billDiscount?: BillDiscount
+  billDiscount?: BillDiscount,
+  sscl?: SsclInput
 ) {
   const ratePct = new Decimal(vatRatePercent || 0);
-  let subtotal = new Decimal(0);
-  let taxableSubtotal = new Decimal(0);
+  let linesSum = new Decimal(0);
+  let taxableLinesSum = new Decimal(0);
 
   const computedLines = lines.map((line) => {
     const qty = new Decimal(line.quantity || 0);
@@ -51,9 +58,9 @@ export function calculateInvoiceTotals(
       2,
       Decimal.ROUND_HALF_UP
     );
-    subtotal = subtotal.plus(lineTotal);
+    linesSum = linesSum.plus(lineTotal);
     if (line.vatTreatment === "STANDARD") {
-      taxableSubtotal = taxableSubtotal.plus(lineTotal);
+      taxableLinesSum = taxableLinesSum.plus(lineTotal);
     }
 
     return {
@@ -64,47 +71,64 @@ export function calculateInvoiceTotals(
 
   let billDiscountAmount = new Decimal(0);
   const bVal = new Decimal(billDiscount?.discountValue || 0);
-  if (bVal.gt(0) && subtotal.gt(0)) {
+  if (bVal.gt(0) && linesSum.gt(0)) {
     if (billDiscount?.discountType === "PERCENTAGE") {
-      billDiscountAmount = subtotal
+      billDiscountAmount = linesSum
         .mul(bVal)
         .div(100)
         .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     } else if (billDiscount?.discountType === "FLAT") {
-      billDiscountAmount = Decimal.min(subtotal, bVal).toDecimalPlaces(
+      billDiscountAmount = Decimal.min(linesSum, bVal).toDecimalPlaces(
         2,
         Decimal.ROUND_HALF_UP
       );
     }
   }
 
-  const netSubtotal = Decimal.max(
+  const subtotal = Decimal.max(
     0,
-    subtotal.minus(billDiscountAmount)
+    linesSum.minus(billDiscountAmount)
   ).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
-  // Proportionally reduce taxableSubtotal by bill discount
-  const effectiveTaxable =
-    subtotal.gt(0) && billDiscountAmount.gt(0)
-      ? taxableSubtotal
-          .mul(netSubtotal)
-          .div(subtotal)
-          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-      : taxableSubtotal;
+  let ssclAmount = new Decimal(0);
+  if (sscl?.enabled && subtotal.gt(0)) {
+    const liableTurnover = subtotal
+      .mul(new Decimal(sscl.liablePct || 0))
+      .div(100);
+    ssclAmount = liableTurnover
+      .mul(new Decimal(sscl.ssclRate || 0))
+      .div(100)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  }
 
-  const vatAmount = effectiveTaxable
+  const effectiveTaxable =
+    linesSum.gt(0) && billDiscountAmount.gt(0)
+      ? taxableLinesSum
+          .mul(subtotal)
+          .div(linesSum)
+          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+      : taxableLinesSum;
+
+  const vatBase = effectiveTaxable.gt(0)
+    ? effectiveTaxable.plus(ssclAmount)
+    : new Decimal(0);
+
+  const vatAmount = vatBase
     .mul(ratePct)
     .div(100)
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
-  const total = netSubtotal
+  const total = subtotal
+    .plus(ssclAmount)
     .plus(vatAmount)
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
   return {
     lines: computedLines,
+    linesSum: linesSum.toFixed(2),
     subtotal: subtotal.toFixed(2),
     discountAmount: billDiscountAmount.toFixed(2),
+    ssclAmount: ssclAmount.toFixed(2),
     vatAmount: vatAmount.toFixed(2),
     total: total.toFixed(2),
     balanceDue: total.toFixed(2),
