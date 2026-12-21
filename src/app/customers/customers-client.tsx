@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   addDeliveryAddress,
@@ -39,10 +39,6 @@ export default function CustomersClient({
   const [customers, setCustomers] = useState<CustomerRow[]>(initialCustomers);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setCustomers(initialCustomers);
-  }, [initialCustomers]);
 
   const [name, setName] = useState("");
   const [vatRegNo, setVatRegNo] = useState("");
