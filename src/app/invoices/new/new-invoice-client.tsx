@@ -92,8 +92,12 @@ export default function NewInvoiceClient({
 
   const [paymentReceived, setPaymentReceived] = useState(false);
   const [paymentMode, setPaymentMode] = useState<"FULL" | "PARTIAL">("FULL");
+  const [paymentMethod, setPaymentMethod] = useState<
+    "CASH" | "CHEQUE" | "BANK_TRANSFER"
+  >("BANK_TRANSFER");
+  const [paymentReference, setPaymentReference] = useState("");
   const [partialPaidAmount, setPartialPaidAmount] = useState<number>(0);
-  const [paymentToastOpen, setPaymentToastOpen] = useState(false);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
 
   const [lines, setLines] = useState<Line[]>(
     items[0]
@@ -603,36 +607,60 @@ export default function NewInvoiceClient({
           </div>
         </div>
 
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
-            <input
-              type="checkbox"
-              checked={paymentReceived}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setPaymentReceived(checked);
-                setPaymentToastOpen(checked);
-              }}
-              className="h-4 w-4 rounded border-zinc-300"
-            />
-            Payment Received
-          </label>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
+              <input
+                type="checkbox"
+                checked={paymentReceived}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setPaymentReceived(checked);
+                  setPaymentModalOpen(checked);
+                }}
+                className="h-4 w-4 rounded border-zinc-300"
+              />
+              Payment Received
+            </label>
+            {paymentReceived && (
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(true)}
+                className="text-xs font-medium text-blue-600 hover:underline"
+              >
+                Edit ({paymentMethod.replace("_", " ")})
+              </button>
+            )}
+          </div>
 
-          {paymentToastOpen && (
-            <div className="absolute bottom-full left-0 z-50 mb-2 w-80 rounded-xl border border-zinc-200 bg-white p-4 shadow-xl">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-zinc-900">
-                  Payment Details
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setPaymentToastOpen(false)}
-                  className="text-xs text-zinc-500 hover:text-zinc-900"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="space-y-2.5 text-xs">
+          <button
+            type="submit"
+            disabled={isPending || lines.length === 0}
+            className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {isPending ? "Creating..." : "Create Draft Invoice"}
+          </button>
+        </div>
+      </form>
+
+      {paymentModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-zinc-900">
+                Payment Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="text-xs text-zinc-500 hover:text-zinc-900"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm">
+              <div className="space-y-2">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="radio"
@@ -651,7 +679,13 @@ export default function NewInvoiceClient({
                   />
                   Partial Payment
                 </label>
-                {paymentMode === "PARTIAL" && (
+              </div>
+
+              {paymentMode === "PARTIAL" && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Paid Amount (Rs)
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -662,31 +696,66 @@ export default function NewInvoiceClient({
                       setPartialPaidAmount(Number(e.target.value))
                     }
                     placeholder="Paid amount (Rs)"
-                    className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                   />
-                )}
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentToastOpen(false)}
-                    className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white"
-                  >
-                    Done
-                  </button>
                 </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">
+                  Payment Method
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) =>
+                    setPaymentMethod(
+                      e.target.value as "CASH" | "CHEQUE" | "BANK_TRANSFER"
+                    )
+                  }
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                >
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="CHEQUE">Cheque</option>
+                  <option value="CASH">Cash</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">
+                  Reference (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  placeholder="Cheque # / Transfer ref"
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                />
               </div>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={isPending || lines.length === 0}
-            className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-          >
-            {isPending ? "Creating..." : "Create Draft Invoice"}
-          </button>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentReceived(false);
+                  setPaymentModalOpen(false);
+                }}
+                className="rounded-lg border border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
-      </form>
+      )}
     </div>
   );
 }
