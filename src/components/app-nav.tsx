@@ -62,11 +62,11 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
               Reports
             </p>
             <Link
-              href="/reports/vat"
+              href="/reports"
               className="flex items-center gap-2.5 rounded-md px-2.5 py-2 font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white"
             >
               <FileText className="h-4 w-4 text-slate-400" />
-              VAT Report
+              All Reports
             </Link>
           </div>
 
