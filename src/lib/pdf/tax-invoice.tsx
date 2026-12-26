@@ -4,6 +4,7 @@ import {
   Page,
   Text,
   View,
+  Image,
   StyleSheet,
   renderToBuffer,
 } from "@react-pdf/renderer";
@@ -22,6 +23,7 @@ export type TaxInvoicePdfData = {
   companyName: string;
   companyVatRegNo: string;
   companyAddress: string;
+  companyLogoUrl?: string | null;
   customerName: string;
   customerVatRegNo?: string | null;
   billingAddress: string;
@@ -208,6 +210,13 @@ export function TaxInvoiceDocument({ data }: { data: TaxInvoicePdfData }) {
 
         <View style={styles.topGrid}>
           <View style={styles.colLeft}>
+            {data.companyLogoUrl && (
+              // eslint-disable-next-line jsx-a11y/alt-text
+              <Image
+                src={data.companyLogoUrl}
+                style={{ width: 90, height: 40, objectFit: "contain", marginBottom: 6 }}
+              />
+            )}
             <Text style={styles.bold}>{data.companyName}</Text>
             <Text style={styles.muted}>VAT Reg No: {data.companyVatRegNo}</Text>
             <Text>{data.companyAddress}</Text>

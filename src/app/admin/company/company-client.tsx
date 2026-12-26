@@ -7,6 +7,7 @@ import {
   addVatRate,
   toggleSsclCategory,
   updateCompanyProfile,
+  updateSsclCategory,
   uploadCompanyLogo,
 } from "@/actions/admin/company";
 
@@ -76,6 +77,9 @@ export default function CompanyClient({
 
   const [catName, setCatName] = useState("");
   const [catLiablePct, setCatLiablePct] = useState("50");
+  const [editingCat, setEditingCat] = useState<SsclCategoryRow | null>(null);
+  const [editCatName, setEditCatName] = useState("");
+  const [editCatLiablePct, setEditCatLiablePct] = useState("");
 
   function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -456,7 +460,19 @@ export default function CompanyClient({
                 <td className="py-2 text-xs">
                   {c.isActive ? "Active" : "Inactive"}
                 </td>
-                <td className="py-2 text-right">
+                <td className="space-x-3 py-2 text-right">
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      setEditingCat(c);
+                      setEditCatName(c.name);
+                      setEditCatLiablePct(String(c.liablePct));
+                    }}
+                    className="text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    Edit
+                  </button>
                   <button
                     type="button"
                     disabled={isPending}
@@ -476,6 +492,81 @@ export default function CompanyClient({
           </tbody>
         </table>
       </div>
+      )}
+
+      {editingCat && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setError(null);
+              setMessage(null);
+              startTransition(async () => {
+                const res = await updateSsclCategory(editingCat.id, {
+                  name: editCatName,
+                  liablePct: editCatLiablePct,
+                });
+                if (!res.ok) {
+                  setError(res.error);
+                  return;
+                }
+                setEditingCat(null);
+                setMessage("SSCL category updated.");
+                router.refresh();
+              });
+            }}
+            className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-lg"
+          >
+            <h2 className="text-lg font-semibold text-zinc-900">
+              Edit SSCL Category
+            </h2>
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">
+                  Category Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editCatName}
+                  onChange={(e) => setEditCatName(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">
+                  Liable Turnover (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  required
+                  value={editCatLiablePct}
+                  onChange={(e) => setEditCatLiablePct(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingCat(null)}
+                className="rounded-lg border border-zinc-300 px-4 py-2 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isPending}
+                className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

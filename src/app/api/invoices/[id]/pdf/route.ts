@@ -19,6 +19,12 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  let companyLogoUrl: string | null = null;
+  if (company?.logoR2Key && process.env.R2_BUCKET_NAME) {
+    const { getSignedR2Url } = await import("@/lib/r2");
+    companyLogoUrl = await getSignedR2Url(company.logoR2Key, 300);
+  }
+
   const pdfBuffer = await renderTaxInvoicePdfBuffer({
     invoiceNumber: inv.invoiceNumber,
     status: inv.status,
@@ -34,6 +40,7 @@ export async function GET(
     companyName: company?.name ?? "Prestige Hospitality Supplies PVT LTD",
     companyVatRegNo: company?.vatRegNo ?? "228897043",
     companyAddress: company?.address ?? "Colombo, Sri Lanka",
+    companyLogoUrl,
     customerName: inv.customerNameSnapshot,
     customerVatRegNo: inv.customerVatSnapshot,
     billingAddress: inv.billingAddressSnapshot,

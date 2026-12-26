@@ -155,3 +155,25 @@ export async function toggleSsclCategory(id: string, isActive: boolean) {
   revalidatePath("/admin/company");
   return { ok: true as const };
 }
+
+export async function updateSsclCategory(id: string, input: unknown) {
+  await requireRole(["ADMIN"]);
+  const parsed = ssclCategorySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Invalid input",
+    };
+  }
+
+  await prisma.ssclCategory.update({
+    where: { id },
+    data: {
+      name: parsed.data.name,
+      liablePct: parsed.data.liablePct,
+    },
+  });
+
+  revalidatePath("/admin/company");
+  return { ok: true as const };
+}

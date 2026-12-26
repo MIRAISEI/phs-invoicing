@@ -205,12 +205,14 @@ export default function InvoicesClient({
                     })}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/invoices/${inv.id}`}
+                    <a
+                      href={`/api/invoices/${inv.id}/pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="font-medium text-blue-600 hover:underline"
                     >
                       View
-                    </Link>
+                    </a>
                   </td>
                 </tr>
               ))
