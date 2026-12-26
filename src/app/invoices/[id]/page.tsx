@@ -32,6 +32,7 @@ export default async function InvoiceDetailPage({
         <InvoiceActions
           id={invoice.id}
           status={invoice.status}
+          balanceDue={invoice.balanceDue}
           isAdmin={isAdmin}
         />
       </div>

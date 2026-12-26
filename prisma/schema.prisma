@@ -22,6 +22,7 @@ enum AuditAction {
   ISSUED
   CANCELLED
   DOWNLOADED
+  PAYMENT_RECORDED
 }
 
 model User {
@@ -206,10 +207,33 @@ model Invoice {
   createdAt               DateTime      @default(now())
   updatedAt               DateTime      @updatedAt
   items                   InvoiceItem[]
+  payments                Payment[]
 
   @@index([status])
   @@index([customerId])
   @@index([issueDate])
+  @@index([dueDate])
+}
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  BANK_TRANSFER
+}
+
+model Payment {
+  id           String      @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paymentDate  DateTime    @default(now())
+  amount       Decimal     @db.Decimal(12, 2)
+  mode         PaymentMode
+  reference    String?
+  recordedById String
+  createdAt    DateTime    @default(now())
+
+  @@index([invoiceId])
+  @@index([paymentDate])
 }
 
 model InvoiceItem {
@@ -226,4 +250,5 @@ model InvoiceItem {
   lineTotal            Decimal      @db.Decimal(12, 2)
 
   @@index([invoiceId])
+  @@index([itemId])
 }
