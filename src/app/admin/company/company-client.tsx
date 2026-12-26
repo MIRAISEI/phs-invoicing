@@ -45,6 +45,9 @@ export default function CompanyClient({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [activeTab, setActiveTab] = useState<"details" | "vat" | "sscl">(
+    "details"
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,10 +153,33 @@ export default function CompanyClient({
         </div>
       )}
 
-      <form
-        onSubmit={handleSaveProfile}
-        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
-      >
+      <div className="flex gap-2 border-b border-zinc-200">
+        {[
+          { id: "details" as const, label: "Company Details" },
+          { id: "vat" as const, label: "VAT Rates" },
+          { id: "sscl" as const, label: "SSCL Categories" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`border-b-2 px-4 py-2.5 text-sm font-medium transition ${
+              activeTab === tab.id
+                ? "border-zinc-900 text-zinc-900"
+                : "border-transparent text-zinc-500 hover:text-zinc-800"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "details" && (
+        <>
+          <form
+            onSubmit={handleSaveProfile}
+            className="space-y-4 rounded-xl border border-zinc-200 bg-white p-6"
+          >
         <h2 className="text-sm font-semibold text-zinc-900">Company Details</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -287,7 +313,10 @@ export default function CompanyClient({
           </button>
         </div>
       </form>
+        </>
+      )}
 
+      {activeTab === "vat" && (
       <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
         <h2 className="text-sm font-semibold text-zinc-900">VAT Rates</h2>
         <form onSubmit={handleAddVat} className="flex flex-wrap items-end gap-3">
@@ -346,7 +375,9 @@ export default function CompanyClient({
           </tbody>
         </table>
       </div>
+      )}
 
+      {activeTab === "sscl" && (
       <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
         <h2 className="text-sm font-semibold text-zinc-900">SSCL Categories</h2>
         <form
@@ -445,6 +476,7 @@ export default function CompanyClient({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
