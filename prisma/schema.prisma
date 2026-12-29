@@ -27,6 +27,7 @@ enum AuditAction {
 
 model User {
   id           String     @id @default(cuid())
+  companyId    String     @default("default")
   email        String     @unique
   name         String
   passwordHash String
@@ -36,6 +37,8 @@ model User {
   updatedAt    DateTime   @updatedAt
   otpTokens    OtpToken[]
   auditLogs    AuditLog[]
+
+  @@index([companyId])
 }
 
 model OtpToken {
@@ -51,51 +54,71 @@ model OtpToken {
 }
 
 model CompanyProfile {
-  id                 String   @id @default("default")
-  name               String   @default("Prestige Hospitality Supplies PVT LTD")
-  vatRegNo           String   @default("228897043")
-  address            String   @default("")
-  logoR2Key          String?
-  defaultTerms       String   @default("Pay within 30 days")
-  closingNote        String   @default("Thanks for your business.")
-  ssclEnabledDefault Boolean  @default(false)
-  ssclRate           Decimal  @default(2.50) @db.Decimal(5, 2)
-  updatedAt          DateTime @updatedAt
+  id                    String   @id @default("default")
+  name                  String   @default("Prestige Hospitality Supplies PVT LTD")
+  vatRegNo              String   @default("228897043")
+  address               String   @default("")
+  logoR2Key             String?
+  defaultTerms          String   @default("Pay within 30 days")
+  closingNote           String   @default("Thanks for your business.")
+  ssclEnabledDefault    Boolean  @default(false)
+  ssclRate              Decimal  @default(2.50) @db.Decimal(5, 2)
+  defaultSsclCategoryId String?
+  updatedAt             DateTime @updatedAt
 }
 
 model SsclCategory {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  liablePct Decimal  @db.Decimal(5, 2)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  companyId      String   @default("default")
+  name           String
+  liablePct      Decimal  @db.Decimal(5, 2)
+  isManualAmount Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 model VatRate {
   id            String   @id @default(cuid())
+  companyId     String   @default("default")
   rate          Decimal  @db.Decimal(5, 2)
   effectiveFrom DateTime
   createdAt     DateTime @default(now())
 
+  @@index([companyId])
   @@index([effectiveFrom])
+}
+
+enum CustomerType {
+  INDIVIDUAL
+  COMPANY
 }
 
 model Customer {
   id                String            @id @default(cuid())
-  customerCode      String?           @unique
+  companyId         String            @default("default")
+  customerType      CustomerType      @default(COMPANY)
+  customerCode      String?
   name              String
+  brNo              String?
   vatRegNo          String?
   billingAddress    String
   defaultTermsDays  Int               @default(30)
   supplierCode      String?
   attentionPerson   String?
   contactNumber     String?
+  phone             String            @default("")
+  phone2            String?
   invoiceCode       String?
   isActive          Boolean           @default(true)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   deliveryAddresses DeliveryAddress[]
 
+  @@unique([companyId, customerCode])
+  @@index([companyId])
   @@index([name])
   @@index([isActive])
 }
@@ -113,7 +136,8 @@ model DeliveryAddress {
 
 model Item {
   id           String       @id @default(cuid())
-  code         String       @unique
+  companyId    String       @default("default")
+  code         String
   description  String
   unit         String
   defaultRate  Decimal      @db.Decimal(12, 2)
@@ -122,13 +146,30 @@ model Item {
   isActive     Boolean      @default(true)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+  images       ItemImage[]
 
+  @@unique([companyId, code])
+  @@index([companyId])
   @@index([code])
   @@index([isActive])
 }
 
+model ItemImage {
+  id         String   @id @default(cuid())
+  itemId     String
+  item       Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  r2Key      String
+  thumbR2Key String
+  isMain     Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([itemId])
+}
+
 model AuditLog {
   id         String      @id @default(cuid())
+  companyId  String      @default("default")
   userId     String
   user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   action     AuditAction
@@ -137,6 +178,7 @@ model AuditLog {
   metadata   Json?
   createdAt  DateTime    @default(now())
 
+  @@index([companyId])
   @@index([entityType, entityId])
   @@index([userId])
   @@index([createdAt])
@@ -161,11 +203,15 @@ enum PaymentStatus {
 
 model InvoiceCounter {
   series    String @id
+  companyId String @default("default")
   nextValue Int    @default(1)
+
+  @@index([companyId])
 }
 
 model Invoice {
   id                        String        @id @default(cuid())
+  companyId                 String        @default("default")
   invoiceNumber             String?       @unique
   status                    InvoiceStatus @default(DRAFT)
   paymentStatus             PaymentStatus @default(UNPAID)
@@ -223,6 +269,7 @@ enum PaymentMode {
 
 model Payment {
   id           String      @id @default(cuid())
+  companyId    String      @default("default")
   invoiceId    String
   invoice      Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   paymentDate  DateTime    @default(now())
@@ -232,6 +279,7 @@ model Payment {
   recordedById String
   createdAt    DateTime    @default(now())
 
+  @@index([companyId])
   @@index([invoiceId])
   @@index([paymentDate])
 }

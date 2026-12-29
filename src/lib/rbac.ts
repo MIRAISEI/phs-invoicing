@@ -20,7 +20,14 @@ export async function requireAuth() {
 
   const dbUser = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, role: true, isActive: true, email: true, name: true },
+    select: {
+      id: true,
+      companyId: true,
+      role: true,
+      isActive: true,
+      email: true,
+      name: true,
+    },
   });
 
   if (!dbUser || !dbUser.isActive) {
