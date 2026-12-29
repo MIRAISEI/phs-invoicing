@@ -18,6 +18,9 @@ export type TaxInvoicePdfData = {
   termsDays: number;
   poNo?: string | null;
   customerId?: string | null;
+  customerCode?: string | null;
+  customerAttention?: string | null;
+  customerPhone?: string | null;
   subject?: string | null;
   notes?: string | null;
   companyName: string;
@@ -225,6 +228,12 @@ export function TaxInvoiceDocument({ data }: { data: TaxInvoicePdfData }) {
               Bill To:
             </Text>
             <Text style={styles.bold}>{data.customerName}</Text>
+            {data.customerAttention && (
+              <Text>Attn: {data.customerAttention}</Text>
+            )}
+            {data.customerPhone && (
+              <Text>Tel: {data.customerPhone}</Text>
+            )}
             {data.customerVatRegNo && (
               <Text style={styles.muted}>
                 VAT Reg No: {data.customerVatRegNo}
@@ -249,10 +258,12 @@ export function TaxInvoiceDocument({ data }: { data: TaxInvoicePdfData }) {
               <Text style={styles.metaLabel}>Invoice Date:</Text>
               <Text style={styles.metaValue}>{fmtDate(data.issueDate)}</Text>
             </View>
-            {data.customerId && (
+            {(data.customerCode || data.customerId) && (
               <View style={styles.metaRow}>
                 <Text style={styles.metaLabel}>Customer ID:</Text>
-                <Text style={styles.metaValue}>{data.customerId}</Text>
+                <Text style={styles.metaValue}>
+                  {data.customerCode ?? data.customerId}
+                </Text>
               </View>
             )}
             {data.poNo && (

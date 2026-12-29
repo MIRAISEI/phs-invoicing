@@ -25,6 +25,11 @@ export async function GET(
     companyLogoUrl = await getSignedR2Url(company.logoR2Key, 300);
   }
 
+  const customer = await prisma.customer.findUnique({
+    where: { id: inv.customerId },
+    select: { customerCode: true, attentionPerson: true, phone: true },
+  });
+
   const pdfBuffer = await renderTaxInvoicePdfBuffer({
     invoiceNumber: inv.invoiceNumber,
     status: inv.status,
@@ -35,6 +40,10 @@ export async function GET(
       : null,
     termsDays: inv.termsDays,
     poNo: inv.poNo,
+    customerId: inv.customerId,
+    customerCode: customer?.customerCode ?? null,
+    customerAttention: customer?.attentionPerson ?? null,
+    customerPhone: customer?.phone ?? null,
     subject: inv.subject,
     notes: inv.notes,
     companyName: company?.name ?? "Prestige Hospitality Supplies PVT LTD",
