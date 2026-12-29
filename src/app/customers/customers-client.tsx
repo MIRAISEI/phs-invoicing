@@ -16,15 +16,17 @@ type DeliveryAddress = {
 
 type CustomerRow = {
   id: string;
+  customerType: "INDIVIDUAL" | "COMPANY";
   customerCode: string | null;
   name: string;
+  brNo: string | null;
   vatRegNo: string | null;
   billingAddress: string;
   defaultTermsDays: number;
   supplierCode: string | null;
   attentionPerson: string | null;
-  contactNumber: string | null;
-  invoiceCode: string | null;
+  phone: string;
+  phone2: string | null;
   isActive: boolean;
   deliveryAddresses: DeliveryAddress[];
 };
@@ -40,14 +42,21 @@ export default function CustomersClient({
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const [customerType, setCustomerType] = useState<"INDIVIDUAL" | "COMPANY">(
+    "COMPANY"
+  );
+  const [customerCode, setCustomerCode] = useState(
+    `CUST-${String(initialCustomers.length + 1).padStart(4, "0")}`
+  );
   const [name, setName] = useState("");
+  const [brNo, setBrNo] = useState("");
   const [vatRegNo, setVatRegNo] = useState("");
   const [billingAddress, setBillingAddress] = useState("");
   const [defaultTermsDays, setDefaultTermsDays] = useState("30");
   const [supplierCode, setSupplierCode] = useState("");
   const [attentionPerson, setAttentionPerson] = useState("");
-  const [contactNumber, setContactNumber] = useState("");
-  const [invoiceCode, setInvoiceCode] = useState("");
+  const [phone, setPhone] = useState("");
+  const [phone2, setPhone2] = useState("");
 
   const [addrCustomer, setAddrCustomer] = useState<CustomerRow | null>(null);
   const [newAddress, setNewAddress] = useState("");
@@ -65,14 +74,17 @@ export default function CustomersClient({
     setError(null);
     startTransition(async () => {
       const res = await createCustomer({
+        customerType,
+        customerCode,
         name,
+        brNo,
         vatRegNo,
         billingAddress,
         defaultTermsDays,
         supplierCode,
         attentionPerson,
-        contactNumber,
-        invoiceCode,
+        phone,
+        phone2,
       });
       if (!res.ok) {
         setError(res.error);
@@ -81,14 +93,18 @@ export default function CustomersClient({
       setCustomers((prev) =>
         [...prev, res.customer].sort((a, b) => a.name.localeCompare(b.name))
       );
+      setCustomerCode(
+        `CUST-${String(customers.length + 2).padStart(4, "0")}`
+      );
       setName("");
+      setBrNo("");
       setVatRegNo("");
       setBillingAddress("");
       setDefaultTermsDays("30");
       setSupplierCode("");
       setAttentionPerson("");
-      setContactNumber("");
-      setInvoiceCode("");
+      setPhone("");
+      setPhone2("");
       router.refresh();
     });
   }
@@ -126,13 +142,14 @@ export default function CustomersClient({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 p-8">
+    <div className="mx-auto max-w-6xl space-y-8">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
           Customers
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Manage customers, billing details, and delivery addresses.
+          Manage individual & company customers, Sri Lankan phone numbers, and
+          delivery addresses.
         </p>
       </div>
 
@@ -146,33 +163,54 @@ export default function CustomersClient({
         onSubmit={handleCreate}
         className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-6 sm:grid-cols-4"
       >
+        <select
+          value={customerType}
+          onChange={(e) =>
+            setCustomerType(e.target.value as "INDIVIDUAL" | "COMPANY")
+          }
+          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+        >
+          <option value="COMPANY">Company</option>
+          <option value="INDIVIDUAL">Individual</option>
+        </select>
         <input
           type="text"
-          readOnly
-          value={`CUST-${String(initialCustomers.length + 1).padStart(4, "0")}`}
-          title="Auto-generated Customer Code"
-          className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm text-zinc-500"
+          required
+          placeholder="Customer Code (e.g. CUST-0001)"
+          value={customerCode}
+          onChange={(e) => setCustomerCode(e.target.value)}
+          className="rounded-lg border border-zinc-300 px-3 py-2 font-mono text-sm"
         />
         <input
           type="text"
           required
-          placeholder="Company Name"
+          placeholder={
+            customerType === "COMPANY" ? "Registered Company Name" : "Full Name"
+          }
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
         />
         <input
           type="text"
-          placeholder="Contact Person"
+          placeholder="Contact Person (Attn)"
           value={attentionPerson}
           onChange={(e) => setAttentionPerson(e.target.value)}
           className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
         />
         <input
           type="text"
-          placeholder="Contact Number"
-          value={contactNumber}
-          onChange={(e) => setContactNumber(e.target.value)}
+          required
+          placeholder="Phone * (e.g. 0771234567)"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+        />
+        <input
+          type="text"
+          placeholder="Phone 2 (Optional)"
+          value={phone2}
+          onChange={(e) => setPhone2(e.target.value)}
           className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
         />
         <input
@@ -183,6 +221,15 @@ export default function CustomersClient({
           onChange={(e) => setBillingAddress(e.target.value)}
           className="rounded-lg border border-zinc-300 px-3 py-2 text-sm sm:col-span-2"
         />
+        {customerType === "COMPANY" && (
+          <input
+            type="text"
+            placeholder="BR No."
+            value={brNo}
+            onChange={(e) => setBrNo(e.target.value)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+          />
+        )}
         <input
           type="text"
           placeholder="VAT Reg Number"
@@ -203,7 +250,7 @@ export default function CustomersClient({
           placeholder="Supplier Code (e.g. 1003030)"
           value={supplierCode}
           onChange={(e) => setSupplierCode(e.target.value)}
-          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm sm:col-span-3"
+          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
         />
         <button
           type="submit"
@@ -228,11 +275,10 @@ export default function CustomersClient({
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500">
             <tr>
-              <th className="px-6 py-3">Code / Company</th>
+              <th className="px-6 py-3">Code / Name</th>
               <th className="px-6 py-3">Contact Person</th>
-              <th className="px-6 py-3">Contact Number</th>
-              <th className="px-6 py-3">VAT / Supplier</th>
-              <th className="px-6 py-3">Delivery Addresses</th>
+              <th className="px-6 py-3">Phone</th>
+              <th className="px-6 py-3">VAT / BR</th>
               <th className="px-6 py-3">Status</th>
               <th className="px-6 py-3 text-right">Actions</th>
             </tr>
@@ -248,25 +294,19 @@ export default function CustomersClient({
                   )}
                   {c.name}
                   <div className="text-xs font-normal text-zinc-500">
-                    {c.billingAddress}
+                    {c.customerType} · {c.billingAddress}
                   </div>
                 </td>
                 <td className="px-6 py-3 text-xs text-zinc-600">
                   {c.attentionPerson || "—"}
                 </td>
                 <td className="px-6 py-3 text-xs text-zinc-600">
-                  {c.contactNumber || "—"}
-                </td>
-                <td className="px-6 py-3 text-zinc-600">
-                  <div>VAT: {c.vatRegNo || "—"}</div>
-                  <div className="text-xs text-zinc-400">
-                    Code: {c.supplierCode || "—"} · Inv: {c.invoiceCode || "—"}
-                  </div>
+                  <div>{c.phone || "—"}</div>
+                  {c.phone2 && <div className="text-zinc-400">{c.phone2}</div>}
                 </td>
                 <td className="px-6 py-3 text-xs text-zinc-600">
-                  {c.deliveryAddresses.length === 0
-                    ? "None"
-                    : c.deliveryAddresses.map((a) => a.address).join(", ")}
+                  <div>VAT: {c.vatRegNo || "—"}</div>
+                  {c.brNo && <div className="text-zinc-400">BR: {c.brNo}</div>}
                 </td>
                 <td className="px-6 py-3">
                   <span

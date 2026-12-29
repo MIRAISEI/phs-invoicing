@@ -9,19 +9,23 @@ import {
 } from "@/lib/validations/customers";
 
 export async function listCustomers(search?: string) {
-  await requireAuth();
+  const user = await requireAuth();
   const q = search?.trim();
 
   return prisma.customer.findMany({
-    where: q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { vatRegNo: { contains: q, mode: "insensitive" } },
-            { supplierCode: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : undefined,
+    where: {
+      companyId: user.companyId,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { customerCode: { contains: q, mode: "insensitive" } },
+              { vatRegNo: { contains: q, mode: "insensitive" } },
+              { supplierCode: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
     include: {
       deliveryAddresses: {
         where: { isActive: true },
@@ -33,7 +37,7 @@ export async function listCustomers(search?: string) {
 }
 
 export async function createCustomer(input: unknown) {
-  await requireAuth();
+  const user = await requireAuth();
   const parsed = customerSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -42,19 +46,36 @@ export async function createCustomer(input: unknown) {
     };
   }
 
-  const count = await prisma.customer.count();
-  const customerCode = `CUST-${String(count + 1).padStart(4, "0")}`;
+  const existing = await prisma.customer.findUnique({
+    where: {
+      companyId_customerCode: {
+        companyId: user.companyId,
+        customerCode: parsed.data.customerCode,
+      },
+    },
+  });
+  if (existing) {
+    return {
+      ok: false as const,
+      error: `Customer code "${parsed.data.customerCode}" is already in use.`,
+    };
+  }
 
   const customer = await prisma.customer.create({
     data: {
-      customerCode,
+      companyId: user.companyId,
+      customerType: parsed.data.customerType,
+      customerCode: parsed.data.customerCode,
       name: parsed.data.name,
+      brNo: parsed.data.brNo || null,
       vatRegNo: parsed.data.vatRegNo || null,
       billingAddress: parsed.data.billingAddress,
       defaultTermsDays: parsed.data.defaultTermsDays,
       supplierCode: parsed.data.supplierCode || null,
       attentionPerson: parsed.data.attentionPerson || null,
-      contactNumber: parsed.data.contactNumber || null,
+      phone: parsed.data.phone,
+      phone2: parsed.data.phone2 || null,
+      contactNumber: parsed.data.phone,
       invoiceCode: parsed.data.invoiceCode || null,
     },
     include: {
@@ -70,7 +91,7 @@ export async function createCustomer(input: unknown) {
 }
 
 export async function updateCustomer(id: string, input: unknown) {
-  await requireAuth();
+  const user = await requireAuth();
   const parsed = customerSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -79,16 +100,35 @@ export async function updateCustomer(id: string, input: unknown) {
     };
   }
 
-  await prisma.customer.update({
-    where: { id },
+  const duplicate = await prisma.customer.findFirst({
+    where: {
+      companyId: user.companyId,
+      customerCode: parsed.data.customerCode,
+      id: { not: id },
+    },
+  });
+  if (duplicate) {
+    return {
+      ok: false as const,
+      error: `Customer code "${parsed.data.customerCode}" is already in use.`,
+    };
+  }
+
+  await prisma.customer.updateMany({
+    where: { id, companyId: user.companyId },
     data: {
+      customerType: parsed.data.customerType,
+      customerCode: parsed.data.customerCode,
       name: parsed.data.name,
+      brNo: parsed.data.brNo || null,
       vatRegNo: parsed.data.vatRegNo || null,
       billingAddress: parsed.data.billingAddress,
       defaultTermsDays: parsed.data.defaultTermsDays,
       supplierCode: parsed.data.supplierCode || null,
       attentionPerson: parsed.data.attentionPerson || null,
-      contactNumber: parsed.data.contactNumber || null,
+      phone: parsed.data.phone,
+      phone2: parsed.data.phone2 || null,
+      contactNumber: parsed.data.phone,
       invoiceCode: parsed.data.invoiceCode || null,
     },
   });
@@ -98,9 +138,9 @@ export async function updateCustomer(id: string, input: unknown) {
 }
 
 export async function toggleCustomerActive(id: string, isActive: boolean) {
-  await requireAuth();
-  await prisma.customer.update({
-    where: { id },
+  const user = await requireAuth();
+  await prisma.customer.updateMany({
+    where: { id, companyId: user.companyId },
     data: { isActive },
   });
 
@@ -109,13 +149,20 @@ export async function toggleCustomerActive(id: string, isActive: boolean) {
 }
 
 export async function addDeliveryAddress(input: unknown) {
-  await requireAuth();
+  const user = await requireAuth();
   const parsed = deliveryAddressSchema.safeParse(input);
   if (!parsed.success) {
     return {
       ok: false as const,
       error: parsed.error.issues[0]?.message ?? "Invalid input",
     };
+  }
+
+  const customer = await prisma.customer.findFirst({
+    where: { id: parsed.data.customerId, companyId: user.companyId },
+  });
+  if (!customer) {
+    return { ok: false as const, error: "Customer not found." };
   }
 
   if (parsed.data.isDefault) {
@@ -134,7 +181,7 @@ export async function addDeliveryAddress(input: unknown) {
 }
 
 export async function importCustomersCsv(csvText: string) {
-  await requireAuth();
+  const user = await requireAuth();
   const lines = csvText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -148,7 +195,7 @@ export async function importCustomersCsv(csvText: string) {
   }
 
   let imported = 0;
-  for (const line of lines.slice(1)) {
+  for (let i = 1; i < lines.length; i++) {
     const [
       name = "",
       vatRegNo = "",
@@ -156,29 +203,43 @@ export async function importCustomersCsv(csvText: string) {
       defaultTermsDays = "30",
       supplierCode = "",
       attentionPerson = "",
-      invoiceCode = "",
-    ] = line.split(",").map((c) => c.trim());
+      phone = "0110000000",
+      customerCode = `CUST-${String(i).padStart(4, "0")}`,
+    ] = lines[i].split(",").map((c) => c.trim());
 
     const parsed = customerSchema.safeParse({
+      customerType: "COMPANY",
+      customerCode,
       name,
       vatRegNo,
       billingAddress,
       defaultTermsDays,
       supplierCode,
       attentionPerson,
-      invoiceCode,
+      phone,
     });
     if (!parsed.success) continue;
 
-    await prisma.customer.create({
-      data: {
+    await prisma.customer.upsert({
+      where: {
+        companyId_customerCode: {
+          companyId: user.companyId,
+          customerCode: parsed.data.customerCode,
+        },
+      },
+      update: {},
+      create: {
+        companyId: user.companyId,
+        customerType: parsed.data.customerType,
+        customerCode: parsed.data.customerCode,
         name: parsed.data.name,
         vatRegNo: parsed.data.vatRegNo || null,
         billingAddress: parsed.data.billingAddress,
         defaultTermsDays: parsed.data.defaultTermsDays,
         supplierCode: parsed.data.supplierCode || null,
         attentionPerson: parsed.data.attentionPerson || null,
-        invoiceCode: parsed.data.invoiceCode || null,
+        phone: parsed.data.phone,
+        contactNumber: parsed.data.phone,
       },
     });
     imported++;
