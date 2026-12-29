@@ -6,18 +6,24 @@ import { requireAuth } from "@/lib/rbac";
 import { itemSchema } from "@/lib/validations/items";
 
 export async function listItems(search?: string) {
-  await requireAuth();
+  const user = await requireAuth();
   const q = search?.trim();
 
   const items = await prisma.item.findMany({
-    where: q
-      ? {
-          OR: [
-            { code: { contains: q, mode: "insensitive" } },
-            { description: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : undefined,
+    where: {
+      companyId: user.companyId,
+      ...(q
+        ? {
+            OR: [
+              { code: { contains: q, mode: "insensitive" } },
+              { description: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      images: { orderBy: { sortOrder: "asc" } },
+    },
     orderBy: { code: "asc" },
   });
 
@@ -28,7 +34,7 @@ export async function listItems(search?: string) {
 }
 
 export async function createItem(input: unknown) {
-  await requireAuth();
+  const user = await requireAuth();
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -37,14 +43,16 @@ export async function createItem(input: unknown) {
     };
   }
 
-  const count = await prisma.item.count();
+  const count = await prisma.item.count({ where: { companyId: user.companyId } });
   const code =
     parsed.data.code && parsed.data.code.length > 0
       ? parsed.data.code
       : `ITEM-${String(count + 1).padStart(4, "0")}`;
 
   const existing = await prisma.item.findUnique({
-    where: { code },
+    where: {
+      companyId_code: { companyId: user.companyId, code },
+    },
   });
   if (existing) {
     return { ok: false as const, error: "An item with this code already exists." };
@@ -53,6 +61,7 @@ export async function createItem(input: unknown) {
   const item = await prisma.item.create({
     data: {
       ...parsed.data,
+      companyId: user.companyId,
       code,
     },
   });
@@ -92,7 +101,7 @@ export async function toggleItemActive(id: string, isActive: boolean) {
 }
 
 export async function importItemsCsv(csvText: string) {
-  await requireAuth();
+  const user = await requireAuth();
   const lines = csvText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -125,9 +134,11 @@ export async function importItemsCsv(csvText: string) {
     if (!parsed.success) continue;
 
     await prisma.item.upsert({
-      where: { code },
+      where: {
+        companyId_code: { companyId: user.companyId, code },
+      },
       update: { ...parsed.data, code },
-      create: { ...parsed.data, code },
+      create: { ...parsed.data, companyId: user.companyId, code },
     });
     imported++;
   }
@@ -141,10 +152,10 @@ const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/webp",
 ]);
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export async function uploadItemImage(itemId: string, formData: FormData) {
-  await requireAuth();
+  const user = await requireAuth();
   const file = formData.get("image");
 
   if (!(file instanceof File) || file.size === 0) {
@@ -157,21 +168,99 @@ export async function uploadItemImage(itemId: string, formData: FormData) {
     };
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    return { ok: false as const, error: "Image must be 2 MB or smaller." };
+    return { ok: false as const, error: "Image must be 5 MB or smaller." };
+  }
+
+  const item = await prisma.item.findFirst({
+    where: { id: itemId, companyId: user.companyId },
+    include: { images: true },
+  });
+  if (!item) {
+    return { ok: false as const, error: "Item not found." };
   }
 
   const ext = file.type.split("/")[1] || "png";
-  const key = `items/${itemId}-${Date.now()}.${ext}`;
+  const ts = Date.now();
+  const key = `items/${itemId}-${ts}.${ext}`;
+  const thumbKey = `items/${itemId}-${ts}-thumb.webp`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  const { uploadToR2 } = await import("@/lib/r2");
-  await uploadToR2(key, buffer, file.type);
+  const sharp = (await import("sharp")).default;
+  const thumbBuffer = await sharp(buffer)
+    .resize(200, 200, { fit: "cover" })
+    .webp({ quality: 80 })
+    .toBuffer();
 
-  await prisma.item.update({
-    where: { id: itemId },
-    data: { imageR2Key: key },
+  const { uploadToR2 } = await import("@/lib/r2");
+  await Promise.all([
+    uploadToR2(key, buffer, file.type),
+    uploadToR2(thumbKey, thumbBuffer, "image/webp"),
+  ]);
+
+  const isMain = item.images.length === 0;
+  await prisma.itemImage.create({
+    data: {
+      itemId,
+      r2Key: key,
+      thumbR2Key: thumbKey,
+      isMain,
+      sortOrder: item.images.length,
+    },
+  });
+
+  if (isMain) {
+    await prisma.item.update({
+      where: { id: itemId },
+      data: { imageR2Key: thumbKey },
+    });
+  }
+
+  revalidatePath("/items");
+  return { ok: true as const, imageR2Key: thumbKey };
+}
+
+export async function setMainItemImage(itemId: string, imageId: string) {
+  const user = await requireAuth();
+  const item = await prisma.item.findFirst({
+    where: { id: itemId, companyId: user.companyId },
+  });
+  if (!item) return { ok: false as const, error: "Item not found." };
+
+  const img = await prisma.itemImage.findFirst({
+    where: { id: imageId, itemId },
+  });
+  if (!img) return { ok: false as const, error: "Image not found." };
+
+  await prisma.$transaction([
+    prisma.itemImage.updateMany({
+      where: { itemId },
+      data: { isMain: false },
+    }),
+    prisma.itemImage.update({
+      where: { id: imageId },
+      data: { isMain: true },
+    }),
+    prisma.item.update({
+      where: { id: itemId },
+      data: { imageR2Key: img.thumbR2Key },
+    }),
+  ]);
+
+  revalidatePath("/items");
+  return { ok: true as const };
+}
+
+export async function deleteItemImage(itemId: string, imageId: string) {
+  const user = await requireAuth();
+  const item = await prisma.item.findFirst({
+    where: { id: itemId, companyId: user.companyId },
+  });
+  if (!item) return { ok: false as const, error: "Item not found." };
+
+  await prisma.itemImage.deleteMany({
+    where: { id: imageId, itemId },
   });
 
   revalidatePath("/items");
-  return { ok: true as const, imageR2Key: key };
+  return { ok: true as const };
 }
