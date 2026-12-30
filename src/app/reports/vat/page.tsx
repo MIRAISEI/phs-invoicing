@@ -1,15 +1,36 @@
 import { getVatReport } from "@/actions/reports";
+import { listTenants } from "@/actions/admin/tenants";
 import { AppShell } from "@/components/app-nav";
+import { requireAuth } from "@/lib/rbac";
+import { notFound } from "next/navigation";
 
 export const instant = false;
 
 export default async function VatReportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; companyId?: string }>;
 }) {
   const params = await searchParams;
-  const report = await getVatReport(params.from, params.to);
+  const user = await requireAuth();
+  const tenantRows = user.role === "ADMIN" ? await listTenants() : [];
+  const companyId =
+    user.role === "ADMIN"
+      ? (params.companyId ?? user.companyId)
+      : user.companyId;
+  if (
+    user.role === "ADMIN" &&
+    !tenantRows.some((tenant) => tenant.id === companyId)
+  ) {
+    notFound();
+  }
+  const report = await getVatReport(params.from, params.to, companyId);
+  const exportQuery = new URLSearchParams({
+    from: report.from,
+    to: report.to,
+    companyId,
+  }).toString();
+  const selectedTenant = tenantRows.find((tenant) => tenant.id === companyId);
 
   return (
     <AppShell>
@@ -23,17 +44,22 @@ export default async function VatReportPage({
               Issued invoices from {report.from} to {report.to}. Cancelled
               invoices are listed but excluded from totals.
             </p>
+            {selectedTenant && (
+              <p className="mt-1 text-sm font-medium text-zinc-700">
+                Tenant: {selectedTenant.name} ({selectedTenant.id})
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
             <a
-              href={`/api/exports/vat-report?from=${report.from}&to=${report.to}`}
+              href={`/api/exports/vat-report?${exportQuery}`}
               className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
             >
               Export Excel
             </a>
             <a
-              href={`/api/exports/invoices-zip?from=${report.from}&to=${report.to}`}
+              href={`/api/exports/invoices-zip?${exportQuery}`}
               className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
             >
               Download PDFs (ZIP)
@@ -42,6 +68,28 @@ export default async function VatReportPage({
         </div>
 
         <form className="flex flex-wrap items-end gap-3 rounded-xl border border-zinc-200 bg-white p-4">
+          {tenantRows.length > 1 && (
+            <div>
+              <label
+                htmlFor="vat-company"
+                className="mb-1 block text-xs font-medium text-zinc-700"
+              >
+                Tenant
+              </label>
+              <select
+                id="vat-company"
+                name="companyId"
+                defaultValue={companyId}
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm"
+              >
+                {tenantRows.map((tenant) => (
+                  <option key={tenant.id} value={tenant.id}>
+                    {tenant.name} ({tenant.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
               From

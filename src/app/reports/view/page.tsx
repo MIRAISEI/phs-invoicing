@@ -4,16 +4,18 @@ import {
   getCustomerBalanceSummary,
   getInvoiceDetailsReport,
   getPaymentsReceivedReport,
+  getReportFilterOptions,
   getSalesByCustomer,
   getSalesByItem,
   getSalesSummary,
   getTimeToGetPaidReport,
 } from "@/actions/reports";
-import { listCustomers } from "@/actions/customers";
-import { listItems } from "@/actions/items";
+import { listTenants } from "@/actions/admin/tenants";
 import { AppShell } from "@/components/app-nav";
 import ReportViewer from "@/components/report-viewer";
 import { resolveDatePreset } from "@/lib/report-dates";
+import { requireAuth } from "@/lib/rbac";
+import { notFound } from "next/navigation";
 
 export const instant = false;
 
@@ -28,9 +30,12 @@ export default async function ReportViewPage({
     groupBy?: "invoice" | "day" | "week" | "month";
     customerId?: string;
     itemId?: string;
+    companyId?: string;
   }>;
 }) {
   const params = await searchParams;
+  const user = await requireAuth();
+  const tenantRows = user.role === "ADMIN" ? await listTenants() : [];
   const type = params.type ?? "sales-summary";
   const defaultRange = resolveDatePreset("this_month");
   const from = params.from ?? defaultRange.from;
@@ -39,6 +44,16 @@ export default async function ReportViewPage({
   const groupBy = params.groupBy ?? "invoice";
   const customerId = params.customerId ?? "";
   const itemId = params.itemId ?? "";
+  const companyId =
+    user.role === "ADMIN"
+      ? (params.companyId ?? user.companyId)
+      : user.companyId;
+  if (
+    user.role === "ADMIN" &&
+    !tenantRows.some((tenant) => tenant.id === companyId)
+  ) {
+    notFound();
+  }
   const customerFilterTypes = new Set([
     "sales-summary",
     "sales-by-customer",
@@ -46,20 +61,11 @@ export default async function ReportViewPage({
     "invoice-details",
     "payments-received",
   ]);
-  const [customerRows, itemRows] = await Promise.all([
-    customerFilterTypes.has(type) ? listCustomers() : Promise.resolve([]),
-    type === "sales-by-item" ? listItems() : Promise.resolve([]),
-  ]);
-  const customers = customerRows.map((customer) => ({
-    id: customer.id,
-    name: customer.name,
-    code: customer.customerCode,
-  }));
-  const items = itemRows.map((item) => ({
-    id: item.id,
-    name: item.description,
-    code: item.code,
-  }));
+  const { customers, items } = await getReportFilterOptions(
+    companyId,
+    customerFilterTypes.has(type),
+    type === "sales-by-item"
+  );
 
   let title = "Sales Summary";
   let summary: string | undefined;
@@ -91,7 +97,13 @@ export default async function ReportViewPage({
         numeric: true,
       },
     ];
-    const data = await getSalesSummary(from, to, groupBy, customerId || undefined);
+    const data = await getSalesSummary(
+      from,
+      to,
+      groupBy,
+      customerId || undefined,
+      companyId
+    );
     rows = data.rows;
   } else if (type === "sales-by-customer") {
     title = "Sales by Customer";
@@ -102,7 +114,12 @@ export default async function ReportViewPage({
       { key: "vat", label: "VAT", numeric: true },
       { key: "total", label: "Total", numeric: true },
     ];
-    rows = await getSalesByCustomer(from, to, customerId || undefined);
+    rows = await getSalesByCustomer(
+      from,
+      to,
+      customerId || undefined,
+      companyId
+    );
   } else if (type === "sales-by-item") {
     title = "Sales by Item";
     columns = [
@@ -121,7 +138,8 @@ export default async function ReportViewPage({
       from,
       to,
       itemId || undefined,
-      customerId || undefined
+      customerId || undefined,
+      companyId
     );
   } else if (type === "customer-balance") {
     title = "Customer Balance Summary";
@@ -131,7 +149,7 @@ export default async function ReportViewPage({
       { key: "paid", label: "Paid", numeric: true },
       { key: "balanceDue", label: "Balance Due", numeric: true },
     ];
-    rows = await getCustomerBalanceSummary();
+    rows = await getCustomerBalanceSummary(companyId);
   } else if (type === "invoice-details") {
     title = "Invoice Details";
     columns = [
@@ -148,7 +166,12 @@ export default async function ReportViewPage({
       { key: "paid", label: "Paid", numeric: true },
       { key: "balanceDue", label: "Balance Due", numeric: true },
     ];
-    rows = await getInvoiceDetailsReport(from, to, customerId || undefined);
+    rows = await getInvoiceDetailsReport(
+      from,
+      to,
+      customerId || undefined,
+      companyId
+    );
   } else if (type === "ar-aging") {
     title = "AR Aging Summary";
     columns = [
@@ -160,7 +183,7 @@ export default async function ReportViewPage({
       { key: "> 45 Days", label: "> 45 Days", numeric: true },
       { key: "total", label: "Total", numeric: true },
     ];
-    rows = await getArAgingSummary(ageBy);
+    rows = await getArAgingSummary(ageBy, companyId);
   } else if (type === "ar-aging-details") {
     title = "AR Aging Details";
     columns = [
@@ -177,7 +200,7 @@ export default async function ReportViewPage({
       { key: "agingBucket", label: "Aging Bucket" },
       { key: "balanceDue", label: "Balance Due", numeric: true },
     ];
-    rows = await getArAgingDetails();
+    rows = await getArAgingDetails(companyId);
   } else if (type === "payments-received") {
     title = "Payments Received";
     columns = [
@@ -189,7 +212,12 @@ export default async function ReportViewPage({
       { key: "note", label: "Note" },
       { key: "amount", label: "Amount", numeric: true },
     ];
-    rows = await getPaymentsReceivedReport(from, to, customerId || undefined);
+    rows = await getPaymentsReceivedReport(
+      from,
+      to,
+      customerId || undefined,
+      companyId
+    );
   } else if (type === "time-to-get-paid") {
     title = "Time to Get Paid";
     columns = [
@@ -205,7 +233,7 @@ export default async function ReportViewPage({
       },
       { key: "total", label: "Total", numeric: true },
     ];
-    const data = await getTimeToGetPaidReport(from, to);
+    const data = await getTimeToGetPaidReport(from, to, companyId);
     rows = data.rows;
     summary = `Average time to get paid: ${data.averageDaysToGetPaid} days`;
   }
@@ -214,6 +242,7 @@ export default async function ReportViewPage({
     <AppShell>
       <ReportViewer
         title={title}
+        tenantName={tenantRows.find((tenant) => tenant.id === companyId)?.name}
         type={type}
         from={from}
         to={to}
@@ -221,6 +250,11 @@ export default async function ReportViewPage({
         groupBy={groupBy}
         customerId={customerId}
         itemId={itemId}
+        companyId={companyId}
+        tenants={tenantRows.map((tenant) => ({
+          id: tenant.id,
+          name: tenant.name,
+        }))}
         customers={customers}
         items={items}
         summary={summary}

@@ -13,6 +13,7 @@ type Column = {
 
 export default function ReportViewer({
   title,
+  tenantName,
   type,
   from,
   to,
@@ -20,6 +21,8 @@ export default function ReportViewer({
   groupBy,
   customerId,
   itemId,
+  companyId,
+  tenants,
   customers,
   items,
   summary,
@@ -27,6 +30,7 @@ export default function ReportViewer({
   rows,
 }: {
   title: string;
+  tenantName?: string;
   type: string;
   from: string;
   to: string;
@@ -34,6 +38,8 @@ export default function ReportViewer({
   groupBy?: "invoice" | "day" | "week" | "month";
   customerId?: string;
   itemId?: string;
+  companyId: string;
+  tenants?: { id: string; name: string }[];
   customers?: { id: string; name: string; code: string | null }[];
   items?: { id: string; name: string; code: string }[];
   summary?: string;
@@ -54,6 +60,7 @@ export default function ReportViewer({
       type,
       from: range.from,
       to: range.to,
+      companyId,
     });
     if (ageBy) params.set("ageBy", ageBy);
     if (groupBy) params.set("groupBy", groupBy);
@@ -77,19 +84,20 @@ export default function ReportViewer({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${type}-${from}-to-${to}.csv`;
+    a.download = `${type}-${companyId}-${from}-to-${to}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
   const exportParams = new URLSearchParams({ type, from, to });
+  exportParams.set("companyId", companyId);
   if (ageBy) exportParams.set("ageBy", ageBy);
   if (groupBy) exportParams.set("groupBy", groupBy);
   if (customerId) exportParams.set("customerId", customerId);
   if (itemId) exportParams.set("itemId", itemId);
 
   function applyFilter(key: "customerId" | "itemId", value: string) {
-    const params = new URLSearchParams({ type, from, to });
+    const params = new URLSearchParams({ type, from, to, companyId });
     if (ageBy) params.set("ageBy", ageBy);
     if (groupBy) params.set("groupBy", groupBy);
     if (customerId && key !== "customerId") {
@@ -97,6 +105,14 @@ export default function ReportViewer({
     }
     if (itemId && key !== "itemId") params.set("itemId", itemId);
     if (value) params.set(key, value);
+    router.push(`/reports/view?${params.toString()}`);
+  }
+
+  function changeTenant(nextCompanyId: string) {
+    const params = new URLSearchParams({ type, from, to });
+    if (nextCompanyId) params.set("companyId", nextCompanyId);
+    if (ageBy) params.set("ageBy", ageBy);
+    if (groupBy) params.set("groupBy", groupBy);
     router.push(`/reports/view?${params.toString()}`);
   }
 
@@ -110,6 +126,11 @@ export default function ReportViewer({
           <p className="mt-0.5 text-xs text-slate-500">
             Period: {from} to {to}
           </p>
+          {tenantName && (
+            <p className="mt-0.5 text-xs font-medium text-slate-600">
+              Tenant: {tenantName} ({companyId})
+            </p>
+          )}
           {summary && (
             <p className="mt-1 text-xs font-medium text-slate-700">{summary}</p>
           )}
@@ -139,7 +160,35 @@ export default function ReportViewer({
         </div>
       </div>
 
+      {tenantName && (
+        <p className="hidden text-sm font-medium text-slate-700 print:block">
+          Tenant: {tenantName} ({companyId})
+        </p>
+      )}
+
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs print:hidden">
+        {tenants && tenants.length > 1 && (
+          <div>
+            <label
+              htmlFor="report-company"
+              className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500"
+            >
+              Tenant
+            </label>
+            <select
+              id="report-company"
+              value={companyId}
+              onChange={(e) => changeTenant(e.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            >
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name} ({tenant.id})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">
             Date Range
@@ -169,11 +218,16 @@ export default function ReportViewer({
             </label>
             <select
               value={ageBy ?? "dueDate"}
-              onChange={(e) =>
-                router.push(
-                  `/reports/view?type=ar-aging&from=${from}&to=${to}&ageBy=${e.target.value}`
-                )
-              }
+              onChange={(e) => {
+                const params = new URLSearchParams({
+                  type,
+                  from,
+                  to,
+                  ageBy: e.target.value,
+                  companyId,
+                });
+                router.push(`/reports/view?${params.toString()}`);
+              }}
               className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
             >
               <option value="dueDate">Due Date</option>
@@ -195,6 +249,7 @@ export default function ReportViewer({
                   from,
                   to,
                   groupBy: e.target.value,
+                  companyId,
                 });
                 if (customerId) params.set("customerId", customerId);
                 if (itemId) params.set("itemId", itemId);

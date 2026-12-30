@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
+import { AuthError } from "@/lib/rbac";
+import { resolveReportCompanyId } from "@/lib/report-scope";
 import {
   getArAgingDetails,
   getArAgingSummary,
@@ -21,6 +23,17 @@ export async function GET(req: Request) {
   const ageBy = searchParams.get("ageBy") === "issueDate" ? "issueDate" : "dueDate";
   const customerId = searchParams.get("customerId") ?? undefined;
   const itemId = searchParams.get("itemId") ?? undefined;
+  let companyId: string;
+  try {
+    companyId = await resolveReportCompanyId(
+      searchParams.get("companyId") ?? undefined
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
 
   let title: string;
   let rows: Record<string, string | number>[];
@@ -34,41 +47,42 @@ export async function GET(req: Request) {
         groupBy === "day" || groupBy === "week" || groupBy === "month"
           ? groupBy
           : "invoice",
-        customerId
+          customerId,
+          companyId
         )
       ).rows;
       break;
     case "sales-by-customer":
       title = "Sales by Customer";
-      rows = await getSalesByCustomer(from, to, customerId);
+      rows = await getSalesByCustomer(from, to, customerId, companyId);
       break;
     case "sales-by-item":
       title = "Sales by Item";
-      rows = await getSalesByItem(from, to, itemId, customerId);
+      rows = await getSalesByItem(from, to, itemId, customerId, companyId);
       break;
     case "customer-balance":
       title = "Customer Balance Summary";
-      rows = await getCustomerBalanceSummary();
+      rows = await getCustomerBalanceSummary(companyId);
       break;
     case "ar-aging":
       title = "AR Aging Summary";
-      rows = await getArAgingSummary(ageBy);
+      rows = await getArAgingSummary(ageBy, companyId);
       break;
     case "ar-aging-details":
       title = "AR Aging Details";
-      rows = await getArAgingDetails();
+      rows = await getArAgingDetails(companyId);
       break;
     case "invoice-details":
       title = "Invoice Details";
-      rows = await getInvoiceDetailsReport(from, to, customerId);
+      rows = await getInvoiceDetailsReport(from, to, customerId, companyId);
       break;
     case "payments-received":
       title = "Payments Received";
-      rows = await getPaymentsReceivedReport(from, to, customerId);
+      rows = await getPaymentsReceivedReport(from, to, customerId, companyId);
       break;
     case "time-to-get-paid":
       title = "Time to Get Paid";
-      rows = (await getTimeToGetPaidReport(from, to)).rows;
+      rows = (await getTimeToGetPaidReport(from, to, companyId)).rows;
       break;
     default:
       return NextResponse.json({ error: "Unknown report type." }, { status: 400 });
@@ -86,7 +100,7 @@ export async function GET(req: Request) {
   sheet.getRow(1).font = { bold: true };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  const filename = `${type}-${from ?? "all"}-to-${to ?? "all"}.xlsx`;
+  const filename = `${type}-${companyId}-${from ?? "all"}-to-${to ?? "all"}.xlsx`;
   return new NextResponse(new Uint8Array(buffer as ArrayBuffer), {
     headers: {
       "Content-Type":

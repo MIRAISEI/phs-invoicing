@@ -1,16 +1,27 @@
 import { NextResponse } from "next/server";
 import { PassThrough } from "node:stream";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/rbac";
+import { AuthError } from "@/lib/rbac";
+import { resolveReportCompanyId } from "@/lib/report-scope";
 import { renderTaxInvoicePdfBuffer } from "@/lib/pdf/tax-invoice";
 import { calculateInvoiceTotals } from "@/lib/invoice-math";
 import { getSignedR2Url } from "@/lib/r2";
 
 export async function GET(req: Request) {
-  const user = await requireAuth();
   const { searchParams } = new URL(req.url);
   const from = searchParams.get("from");
   const to = searchParams.get("to");
+  let companyId: string;
+  try {
+    companyId = await resolveReportCompanyId(
+      searchParams.get("companyId") ?? undefined
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
 
   const now = new Date();
   const startDate = from
@@ -25,14 +36,14 @@ export async function GET(req: Request) {
   const [invoices, company] = await Promise.all([
     prisma.invoice.findMany({
       where: {
-        companyId: user.companyId,
+        companyId,
         status: "ISSUED",
         issueDate: { gte: startDate, lte: endDate },
       },
       include: { items: true },
       orderBy: { issueDate: "asc" },
     }),
-    prisma.companyProfile.findUnique({ where: { id: user.companyId } }),
+    prisma.companyProfile.findUnique({ where: { id: companyId } }),
   ]);
   let companyLogoUrl: string | null = null;
   if (company?.logoR2Key && process.env.R2_BUCKET_NAME) {
@@ -40,7 +51,7 @@ export async function GET(req: Request) {
   }
   const customers = await prisma.customer.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       id: { in: [...new Set(invoices.map((invoice) => invoice.customerId))] },
     },
     select: {
@@ -145,9 +156,9 @@ export async function GET(req: Request) {
     },
   });
 
-  const fileName = `invoices-${startDate.toISOString().slice(0, 10)}-to-${endDate
+  const fileName = `invoices-${companyId}-${startDate
     .toISOString()
-    .slice(0, 10)}.zip`;
+    .slice(0, 10)}-to-${endDate.toISOString().slice(0, 10)}.zip`;
 
   return new NextResponse(webStream, {
     headers: {

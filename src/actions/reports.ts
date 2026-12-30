@@ -2,11 +2,51 @@
 
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/rbac";
+import { resolveReportCompanyId } from "@/lib/report-scope";
 import { summarizeSalesByItem } from "@/lib/sales-by-item";
 
-export async function getVatReport(from?: string, to?: string) {
-  const user = await requireAuth();
+export async function getReportFilterOptions(
+  requestedCompanyId: string,
+  includeCustomers: boolean,
+  includeItems: boolean
+) {
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
+  const [customers, items] = await Promise.all([
+    includeCustomers
+      ? prisma.customer.findMany({
+          where: { companyId },
+          select: { id: true, name: true, customerCode: true },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
+    includeItems
+      ? prisma.item.findMany({
+          where: { companyId },
+          select: { id: true, code: true, description: true },
+          orderBy: { code: "asc" },
+        })
+      : Promise.resolve([]),
+  ]);
+  return {
+    customers: customers.map((customer) => ({
+      id: customer.id,
+      name: customer.name,
+      code: customer.customerCode,
+    })),
+    items: items.map((item) => ({
+      id: item.id,
+      name: item.description,
+      code: item.code,
+    })),
+  };
+}
+
+export async function getVatReport(
+  from?: string,
+  to?: string,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
 
   const now = new Date();
   const startDate = from
@@ -18,7 +58,7 @@ export async function getVatReport(from?: string, to?: string) {
 
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: { in: ["ISSUED", "CANCELLED"] },
       issueDate: { gte: startDate, lte: endDate },
     },
@@ -69,9 +109,10 @@ export async function getSalesSummary(
   from?: string,
   to?: string,
   groupBy: "invoice" | "day" | "week" | "month" = "invoice",
-  customerId?: string
+  customerId?: string,
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const startDate = from
     ? new Date(`${from}T00:00:00.000Z`)
     : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
@@ -91,7 +132,7 @@ export async function getSalesSummary(
 
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: "ISSUED",
       issueDate: { gte: startDate, lte: endDate },
       ...(customerId ? { customerId } : {}),
@@ -190,15 +231,16 @@ export async function getSalesSummary(
 export async function getSalesByCustomer(
   from?: string,
   to?: string,
-  customerId?: string
+  customerId?: string,
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: "ISSUED",
       issueDate: { gte: startDate, lte: endDate },
       ...(customerId ? { customerId } : {}),
@@ -238,16 +280,17 @@ export async function getSalesByItem(
   from?: string,
   to?: string,
   itemId?: string,
-  customerId?: string
+  customerId?: string,
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const lines = await prisma.invoiceItem.findMany({
     where: {
       invoice: {
-        companyId: user.companyId,
+        companyId,
         status: "ISSUED",
         issueDate: { gte: startDate, lte: endDate },
         ...(customerId ? { customerId } : {}),
@@ -277,10 +320,10 @@ export async function getSalesByItem(
   );
 }
 
-export async function getCustomerBalanceSummary() {
-  const user = await requireAuth();
+export async function getCustomerBalanceSummary(requestedCompanyId?: string) {
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const invoices = await prisma.invoice.findMany({
-    where: { companyId: user.companyId, status: "ISSUED" },
+    where: { companyId, status: "ISSUED" },
   });
 
   const map = new Map<
@@ -310,13 +353,14 @@ export async function getCustomerBalanceSummary() {
 }
 
 export async function getArAgingSummary(
-  ageBy: "dueDate" | "issueDate" = "dueDate"
+  ageBy: "dueDate" | "issueDate" = "dueDate",
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const now = new Date();
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: "ISSUED",
       balanceDue: { gt: 0 },
     },
@@ -376,19 +420,20 @@ export async function getArAgingSummary(
 export async function getPaymentsReceivedReport(
   from?: string,
   to?: string,
-  customerId?: string
+  customerId?: string,
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const payments = await prisma.payment.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       reversedAt: null,
       paymentDate: { gte: startDate, lte: endDate },
       ...(customerId
-        ? { invoice: { companyId: user.companyId, customerId } }
+        ? { invoice: { companyId, customerId } }
         : {}),
     },
     include: { invoice: true },
@@ -409,9 +454,10 @@ export async function getPaymentsReceivedReport(
 export async function getInvoiceDetailsReport(
   from?: string,
   to?: string,
-  customerId?: string
+  customerId?: string,
+  requestedCompanyId?: string
 ) {
-  const user = await requireAuth();
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const now = new Date();
   const startDate = from
     ? new Date(`${from}T00:00:00.000Z`)
@@ -424,7 +470,7 @@ export async function getInvoiceDetailsReport(
 
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: { in: ["ISSUED", "CANCELLED"] },
       issueDate: { gte: startDate, lte: endDate },
       ...(customerId ? { customerId } : {}),
@@ -448,12 +494,12 @@ export async function getInvoiceDetailsReport(
   }));
 }
 
-export async function getArAgingDetails() {
-  const user = await requireAuth();
+export async function getArAgingDetails(requestedCompanyId?: string) {
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const now = new Date();
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: "ISSUED",
       balanceDue: { gt: 0 },
     },
@@ -488,8 +534,12 @@ export async function getArAgingDetails() {
   });
 }
 
-export async function getTimeToGetPaidReport(from?: string, to?: string) {
-  const user = await requireAuth();
+export async function getTimeToGetPaidReport(
+  from?: string,
+  to?: string,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveReportCompanyId(requestedCompanyId);
   const now = new Date();
   const startDate = from
     ? new Date(`${from}T00:00:00.000Z`)
@@ -501,7 +551,7 @@ export async function getTimeToGetPaidReport(from?: string, to?: string) {
       );
   const invoices = await prisma.invoice.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       status: "ISSUED",
       paymentStatus: "PAID",
       issueDate: { gte: startDate, lte: endDate },
