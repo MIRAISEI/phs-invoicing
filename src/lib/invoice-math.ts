@@ -21,6 +21,7 @@ export type SsclInput = {
   enabled: boolean;
   liablePct: number | string;
   ssclRate: number | string;
+  manualAmount?: number | string | null;
 };
 
 export function calculateInvoiceTotals(
@@ -42,10 +43,10 @@ export function calculateInvoiceTotals(
     const dVal = new Decimal(line.discountValue || 0);
     if (dVal.gt(0)) {
       if (line.discountType === "PERCENTAGE") {
-        lineDiscount = gross
-          .mul(dVal)
-          .div(100)
-          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        lineDiscount = Decimal.min(
+          gross,
+          gross.mul(dVal).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+        );
       } else if (line.discountType === "FLAT") {
         lineDiscount = Decimal.min(gross, dVal).toDecimalPlaces(
           2,
@@ -73,10 +74,10 @@ export function calculateInvoiceTotals(
   const bVal = new Decimal(billDiscount?.discountValue || 0);
   if (bVal.gt(0) && linesSum.gt(0)) {
     if (billDiscount?.discountType === "PERCENTAGE") {
-      billDiscountAmount = linesSum
-        .mul(bVal)
-        .div(100)
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      billDiscountAmount = Decimal.min(
+        linesSum,
+        linesSum.mul(bVal).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+      );
     } else if (billDiscount?.discountType === "FLAT") {
       billDiscountAmount = Decimal.min(linesSum, bVal).toDecimalPlaces(
         2,
@@ -92,13 +93,20 @@ export function calculateInvoiceTotals(
 
   let ssclAmount = new Decimal(0);
   if (sscl?.enabled && subtotal.gt(0)) {
-    const liableTurnover = subtotal
-      .mul(new Decimal(sscl.liablePct || 0))
-      .div(100);
-    ssclAmount = liableTurnover
-      .mul(new Decimal(sscl.ssclRate || 0))
-      .div(100)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    if (sscl.manualAmount !== undefined && sscl.manualAmount !== null && Number(sscl.manualAmount) > 0) {
+      ssclAmount = new Decimal(sscl.manualAmount).toDecimalPlaces(
+        2,
+        Decimal.ROUND_HALF_UP
+      );
+    } else {
+      const liableTurnover = subtotal
+        .mul(new Decimal(sscl.liablePct || 0))
+        .div(100);
+      ssclAmount = liableTurnover
+        .mul(new Decimal(sscl.ssclRate || 0))
+        .div(100)
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    }
   }
 
   const effectiveTaxable =

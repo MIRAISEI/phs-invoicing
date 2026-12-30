@@ -34,6 +34,7 @@ export default async function InvoiceDetailPage({
           status={invoice.status}
           balanceDue={invoice.balanceDue}
           isAdmin={isAdmin}
+          payments={invoice.payments}
         />
       </div>
 
@@ -91,6 +92,7 @@ export default async function InvoiceDetailPage({
               <th className="py-2">Unit</th>
               <th className="py-2 text-right">Qty</th>
               <th className="py-2 text-right">Rate</th>
+              <th className="py-2 text-right">Discount</th>
               <th className="py-2 text-right">Total</th>
             </tr>
           </thead>
@@ -102,6 +104,7 @@ export default async function InvoiceDetailPage({
                 <td className="py-2 text-zinc-600">{line.unitSnapshot}</td>
                 <td className="py-2 text-right">{line.quantity}</td>
                 <td className="py-2 text-right">{line.rate.toFixed(2)}</td>
+                <td className="py-2 text-right">{line.lineDiscount.toFixed(2)}</td>
                 <td className="py-2 text-right font-medium">
                   {line.lineTotal.toFixed(2)}
                 </td>
@@ -114,8 +117,30 @@ export default async function InvoiceDetailPage({
           <div className="w-64 space-y-1.5">
             <div className="flex justify-between text-zinc-600">
               <span>Subtotal</span>
-              <span>{invoice.subtotal.toFixed(2)}</span>
+              <span>{invoice.subtotalBeforeDiscount.toFixed(2)}</span>
             </div>
+            {invoice.discountAmount > 0 && (
+              <>
+                <div className="flex justify-between text-zinc-600">
+                  <span>Bill discount</span>
+                  <span>-{invoice.discountAmount.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-zinc-600">
+                  <span>Subtotal after discount</span>
+                  <span>{invoice.subtotal.toFixed(2)}</span>
+                </div>
+              </>
+            )}
+            {invoice.ssclEnabled && (
+              <div className="flex justify-between text-zinc-600">
+                <span>
+                  SSCL ({invoice.ssclCategoryNameSnapshot ?? "Category"},{" "}
+                  {Number(invoice.ssclLiablePctSnapshot)}% ×{" "}
+                  {Number(invoice.ssclRateSnapshot)}%)
+                </span>
+                <span>{invoice.ssclAmount.toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-zinc-600">
               <span>VAT ({invoice.vatRateSnapshot}%)</span>
               <span>{invoice.vatAmount.toFixed(2)}</span>

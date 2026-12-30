@@ -19,8 +19,10 @@ export type TaxInvoicePdfData = {
   poNo?: string | null;
   customerId?: string | null;
   customerCode?: string | null;
+  customerBrNo?: string | null;
   customerAttention?: string | null;
   customerPhone?: string | null;
+  customerPhone2?: string | null;
   subject?: string | null;
   notes?: string | null;
   companyName: string;
@@ -33,9 +35,11 @@ export type TaxInvoicePdfData = {
   deliveryAddress?: string | null;
   vatRatePercent: string;
   subtotal: string;
+  subtotalBeforeDiscount?: string;
   discountAmount?: string;
   ssclEnabled?: boolean;
   ssclCategoryName?: string | null;
+  ssclIsManualAmount?: boolean;
   ssclLiablePct?: string;
   ssclRate?: string;
   ssclAmount?: string;
@@ -228,11 +232,17 @@ export function TaxInvoiceDocument({ data }: { data: TaxInvoicePdfData }) {
               Bill To:
             </Text>
             <Text style={styles.bold}>{data.customerName}</Text>
+            {data.customerBrNo && (
+              <Text style={styles.muted}>BR No: {data.customerBrNo}</Text>
+            )}
             {data.customerAttention && (
               <Text>Attn: {data.customerAttention}</Text>
             )}
             {data.customerPhone && (
               <Text>Tel: {data.customerPhone}</Text>
+            )}
+            {data.customerPhone2 && (
+              <Text>Tel: {data.customerPhone2}</Text>
             )}
             {data.customerVatRegNo && (
               <Text style={styles.muted}>
@@ -318,21 +328,30 @@ export function TaxInvoiceDocument({ data }: { data: TaxInvoicePdfData }) {
           <View style={styles.totalsBox}>
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Subtotal</Text>
-              <Text style={styles.totalVal}>{fmtMoney(data.subtotal)}</Text>
+              <Text style={styles.totalVal}>
+                {fmtMoney(data.subtotalBeforeDiscount ?? data.subtotal)}
+              </Text>
             </View>
             {hasDiscount && (
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Discount</Text>
-                <Text style={styles.totalVal}>
-                  -{fmtMoney(data.discountAmount ?? "0.00")}
-                </Text>
-              </View>
+              <>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Discount</Text>
+                  <Text style={styles.totalVal}>
+                    -{fmtMoney(data.discountAmount ?? "0.00")}
+                  </Text>
+                </View>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Subtotal after discount</Text>
+                  <Text style={styles.totalVal}>{fmtMoney(data.subtotal)}</Text>
+                </View>
+              </>
             )}
             {data.ssclEnabled && (
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>
-                  SSCL ({data.ssclCategoryName ?? "Category"},{" "}
-                  {data.ssclLiablePct ?? "0"}% × {data.ssclRate ?? "2.5"}%)
+                  {data.ssclIsManualAmount
+                    ? `SSCL (${data.ssclCategoryName ?? "Category"}, manual amount)`
+                    : `SSCL (${data.ssclCategoryName ?? "Category"}, ${data.ssclLiablePct ?? "0"}% × ${data.ssclRate ?? "2.5"}%)`}
                 </Text>
                 <Text style={styles.totalVal}>
                   {fmtMoney(data.ssclAmount ?? "0.00")}

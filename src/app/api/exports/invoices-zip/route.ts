@@ -3,9 +3,11 @@ import { PassThrough } from "node:stream";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/rbac";
 import { renderTaxInvoicePdfBuffer } from "@/lib/pdf/tax-invoice";
+import { calculateInvoiceTotals } from "@/lib/invoice-math";
+import { getSignedR2Url } from "@/lib/r2";
 
 export async function GET(req: Request) {
-  await requireAuth();
+  const user = await requireAuth();
   const { searchParams } = new URL(req.url);
   const from = searchParams.get("from");
   const to = searchParams.get("to");
@@ -23,14 +25,34 @@ export async function GET(req: Request) {
   const [invoices, company] = await Promise.all([
     prisma.invoice.findMany({
       where: {
+        companyId: user.companyId,
         status: "ISSUED",
         issueDate: { gte: startDate, lte: endDate },
       },
       include: { items: true },
       orderBy: { issueDate: "asc" },
     }),
-    prisma.companyProfile.findUnique({ where: { id: "default" } }),
+    prisma.companyProfile.findUnique({ where: { id: user.companyId } }),
   ]);
+  let companyLogoUrl: string | null = null;
+  if (company?.logoR2Key && process.env.R2_BUCKET_NAME) {
+    companyLogoUrl = await getSignedR2Url(company.logoR2Key, 300);
+  }
+  const customers = await prisma.customer.findMany({
+    where: {
+      companyId: user.companyId,
+      id: { in: [...new Set(invoices.map((invoice) => invoice.customerId))] },
+    },
+    select: {
+      id: true,
+      customerCode: true,
+      brNo: true,
+      attentionPerson: true,
+      phone: true,
+      phone2: true,
+    },
+  });
+  const customersById = new Map(customers.map((customer) => [customer.id, customer]));
 
   type ArchiverFn = (
     format: "zip",
@@ -46,6 +68,17 @@ export async function GET(req: Request) {
   archive.pipe(pass);
 
   for (const inv of invoices) {
+    const customer = customersById.get(inv.customerId);
+    const lineDiscounts = calculateInvoiceTotals(
+      inv.items.map((line) => ({
+        quantity: line.quantity.toString(),
+        rate: line.rate.toString(),
+        vatTreatment: line.vatTreatmentSnapshot,
+        discountType: line.discountType,
+        discountValue: line.discountValue.toString(),
+      })),
+      inv.vatRateSnapshot.toString()
+    );
     const pdfBuffer = await renderTaxInvoicePdfBuffer({
       invoiceNumber: inv.invoiceNumber,
       status: inv.status,
@@ -62,22 +95,38 @@ export async function GET(req: Request) {
         company?.name ?? "Prestige Hospitality Supplies PVT LTD",
       companyVatRegNo: company?.vatRegNo ?? "228897043",
       companyAddress: company?.address ?? "Colombo, Sri Lanka",
+      companyLogoUrl,
       customerName: inv.customerNameSnapshot,
+      customerId: inv.customerId,
+      customerCode: customer?.customerCode ?? null,
+      customerBrNo: customer?.brNo ?? null,
+      customerAttention: customer?.attentionPerson ?? null,
+      customerPhone: customer?.phone ?? null,
+      customerPhone2: customer?.phone2 ?? null,
       customerVatRegNo: inv.customerVatSnapshot,
       billingAddress: inv.billingAddressSnapshot,
       deliveryAddress: inv.deliveryAddressSnapshot,
       vatRatePercent: Number(inv.vatRateSnapshot).toString(),
       subtotal: Number(inv.subtotal).toFixed(2),
+      subtotalBeforeDiscount: lineDiscounts.linesSum,
+      discountAmount: Number(inv.discountAmount).toFixed(2),
+      ssclEnabled: inv.ssclEnabled,
+      ssclCategoryName: inv.ssclCategoryNameSnapshot,
+      ssclIsManualAmount: inv.ssclIsManualSnapshot,
+      ssclLiablePct: Number(inv.ssclLiablePctSnapshot).toString(),
+      ssclRate: Number(inv.ssclRateSnapshot).toString(),
+      ssclAmount: Number(inv.ssclAmount).toFixed(2),
       vatAmount: Number(inv.vatAmount).toFixed(2),
       total: Number(inv.total).toFixed(2),
       balanceDue: Number(inv.balanceDue).toFixed(2),
       closingNote: inv.closingNoteSnapshot,
-      items: inv.items.map((l) => ({
+      items: inv.items.map((l, idx) => ({
         code: l.codeSnapshot,
         description: l.descriptionSnapshot,
         unit: l.unitSnapshot,
         quantity: Number(l.quantity).toFixed(2),
         rate: Number(l.rate).toFixed(2),
+        discount: lineDiscounts.lines[idx].lineDiscount,
         lineTotal: Number(l.lineTotal).toFixed(2),
       })),
     });

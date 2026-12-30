@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { listInvoices } from "@/actions/invoices";
 
 type InvoiceRow = {
   id: string;
@@ -14,36 +15,67 @@ type InvoiceRow = {
   total: number;
   balanceDue: number;
   status: "DRAFT" | "ISSUED" | "CANCELLED";
+  paymentStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID";
+  paidAmount: number;
+  dueDate: string;
 };
 
 export default function InvoicesClient({
-  invoices,
+  invoices: initialInvoices,
+  total: initialTotal,
+  page: initialPage,
+  totalPages: initialTotalPages,
 }: {
   invoices: InvoiceRow[];
+  total: number;
+  page: number;
+  totalPages: number;
 }) {
+  const [invoices, setInvoices] = useState(initialInvoices);
+  const [total, setTotal] = useState(initialTotal);
+  const [totalPages, setTotalPages] = useState(initialTotalPages);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "DRAFT" | "ISSUED" | "CANCELLED"
+    | "ALL"
+    | "DRAFT"
+    | "ISSUED"
+    | "CANCELLED"
+    | "UNPAID"
+    | "PARTIALLY_PAID"
+    | "PAID"
+    | "OVERDUE"
   >("ALL");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(initialPage);
+  const [isPending, startTransition] = useTransition();
+  const requestId = useRef(0);
 
-  const filtered = invoices.filter((inv) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (inv.invoiceNumber ?? "DRAFT").toLowerCase().includes(q) ||
-      inv.customerNameSnapshot.toLowerCase().includes(q) ||
-      (inv.poNo ?? "").toLowerCase().includes(q);
-
-    const matchesStatus =
-      statusFilter === "ALL" || inv.status === statusFilter;
-
-    const matchesFrom = !fromDate || inv.issueDate >= fromDate;
-    const matchesTo = !toDate || inv.issueDate <= toDate;
-
-    return matchesSearch && matchesStatus && matchesFrom && matchesTo;
-  });
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      const currentRequest = ++requestId.current;
+      startTransition(async () => {
+        const result = await listInvoices({
+          search,
+          status: statusFilter,
+          fromDate,
+          toDate,
+          page,
+        });
+        if (currentRequest !== requestId.current) return;
+        setInvoices(
+          result.invoices.map((invoice) => ({
+            ...invoice,
+            issueDate: invoice.issueDate.toISOString().slice(0, 10),
+            dueDate: invoice.dueDate.toISOString().slice(0, 10),
+          }))
+        );
+        setTotal(result.total);
+        setTotalPages(result.totalPages);
+      });
+    }, 200);
+    return () => window.clearTimeout(timeout);
+  }, [fromDate, page, search, statusFilter, toDate]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -53,7 +85,7 @@ export default function InvoicesClient({
             All Invoices
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            {filtered.length} of {invoices.length} invoices
+            {total} invoices
           </p>
         </div>
         <Link
@@ -72,7 +104,10 @@ export default function InvoicesClient({
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Invoice #, customer, or PO #..."
             className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
           />
@@ -84,17 +119,22 @@ export default function InvoicesClient({
           </label>
           <select
             value={statusFilter}
-            onChange={(e) =>
+            onChange={(e) => {
               setStatusFilter(
-                e.target.value as "ALL" | "DRAFT" | "ISSUED" | "CANCELLED"
-              )
-            }
+                e.target.value as typeof statusFilter
+              );
+              setPage(1);
+            }}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
           >
             <option value="ALL">All Statuses</option>
             <option value="DRAFT">Draft</option>
             <option value="ISSUED">Issued</option>
             <option value="CANCELLED">Cancelled</option>
+            <option value="UNPAID">Unpaid</option>
+            <option value="PARTIALLY_PAID">Partially paid</option>
+            <option value="PAID">Paid</option>
+            <option value="OVERDUE">Overdue</option>
           </select>
         </div>
 
@@ -105,7 +145,10 @@ export default function InvoicesClient({
           <input
             type="date"
             value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setPage(1);
+            }}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -117,7 +160,10 @@ export default function InvoicesClient({
           <input
             type="date"
             value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setPage(1);
+            }}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -130,6 +176,7 @@ export default function InvoicesClient({
               setStatusFilter("ALL");
               setFromDate("");
               setToDate("");
+              setPage(1);
             }}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
@@ -153,7 +200,7 @@ export default function InvoicesClient({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
+            {invoices.length === 0 ? (
               <tr>
                 <td
                   colSpan={8}
@@ -163,7 +210,28 @@ export default function InvoicesClient({
                 </td>
               </tr>
             ) : (
-              filtered.map((inv) => (
+              invoices.map((inv) => {
+                const badge =
+                  inv.status === "DRAFT"
+                    ? "Draft"
+                    : inv.status === "CANCELLED"
+                      ? "Cancelled"
+                      : inv.paymentStatus === "PAID"
+                        ? "Paid"
+                        : inv.paymentStatus === "PARTIALLY_PAID"
+                          ? "Partially paid"
+                          : "Issued";
+                const badgeClass =
+                  inv.status === "CANCELLED"
+                    ? "bg-red-50 text-red-700 ring-red-200"
+                    : badge === "Paid"
+                      ? "bg-blue-50 text-blue-700 ring-blue-200"
+                      : badge === "Partially paid"
+                        ? "bg-amber-50 text-amber-700 ring-amber-200"
+                        : inv.status === "ISSUED"
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                          : "bg-slate-100 text-slate-700 ring-slate-200";
+                return (
                 <tr key={inv.id} className="transition hover:bg-slate-50/80">
                   <td className="px-4 py-3 text-slate-600">{inv.issueDate}</td>
                   <td className="px-4 py-3 font-mono font-medium text-blue-600">
@@ -179,15 +247,9 @@ export default function InvoicesClient({
                   </td>
                   <td className="px-4 py-3">
                     <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                        inv.status === "ISSUED"
-                          ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                          : inv.status === "CANCELLED"
-                            ? "bg-red-50 text-red-700 ring-1 ring-red-200"
-                            : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
-                      }`}
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ${badgeClass}`}
                     >
-                      {inv.status}
+                      {badge}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-slate-900">
@@ -215,10 +277,35 @@ export default function InvoicesClient({
                     </a>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
+      </div>
+      <div className="flex items-center justify-between text-xs text-slate-600">
+        <span>
+          Page {page} of {totalPages}
+          {isPending ? " · Updating…" : ""}
+        </span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={page <= 1 || isPending}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            className="rounded-md border border-slate-300 px-3 py-1.5 disabled:opacity-50"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages || isPending}
+            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            className="rounded-md border border-slate-300 px-3 py-1.5 disabled:opacity-50"
+          >
+            Next
+          </button>
+        </div>
       </div>
     </div>
   );

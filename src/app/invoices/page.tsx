@@ -5,9 +5,9 @@ import InvoicesClient from "./invoices-client";
 export const instant = false;
 
 export default async function InvoicesPage() {
-  const invoices = await listInvoices();
+  const result = await listInvoices();
 
-  const serialized = invoices.map((inv) => ({
+  const serialized = result.invoices.map((inv) => ({
     id: inv.id,
     invoiceNumber: inv.invoiceNumber,
     customerNameSnapshot: inv.customerNameSnapshot,
@@ -18,11 +18,19 @@ export default async function InvoicesPage() {
     total: inv.total,
     balanceDue: inv.balanceDue,
     status: inv.status,
+    paymentStatus: inv.paymentStatus,
+    paidAmount: inv.paidAmount,
+    dueDate: inv.dueDate.toISOString().slice(0, 10),
   }));
 
   return (
     <AppShell>
-      <InvoicesClient invoices={serialized} />
+      <InvoicesClient
+        invoices={serialized}
+        total={result.total}
+        page={result.page}
+        totalPages={result.totalPages}
+      />
     </AppShell>
   );
 }

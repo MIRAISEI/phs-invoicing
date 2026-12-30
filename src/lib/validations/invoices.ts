@@ -26,7 +26,7 @@ export const createInvoiceSchema = z.object({
   discountValue: z.coerce.number().min(0).default(0),
   ssclEnabled: z.boolean().default(false),
   ssclCategoryId: z.string().optional().or(z.literal("")),
-  paidAmount: z.coerce.number().min(0).default(0),
+  ssclManualAmount: z.coerce.number().min(0).default(0),
   lines: z.array(invoiceLineSchema).min(1, "At least one line is required"),
 });
 
