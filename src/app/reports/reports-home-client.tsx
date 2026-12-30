@@ -38,8 +38,15 @@ const REPORT_GROUPS = [
   },
 ];
 
-export default function ReportsHomeClient() {
+export default function ReportsHomeClient({
+  initialCompanyId,
+  tenants,
+}: {
+  initialCompanyId: string;
+  tenants: { id: string; name: string }[];
+}) {
   const [search, setSearch] = useState("");
+  const [companyId, setCompanyId] = useState(initialCompanyId);
   const [favorites, setFavorites] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -64,6 +71,14 @@ export default function ReportsHomeClient() {
     });
   }
 
+  function reportHref(href: string) {
+    if (tenants.length < 2 || !href.startsWith("/reports/")) return href;
+    const [path, query = ""] = href.split("?");
+    const params = new URLSearchParams(query);
+    params.set("companyId", companyId);
+    return `${path}?${params.toString()}`;
+  }
+
   const q = search.trim().toLowerCase();
 
   return (
@@ -86,55 +101,88 @@ export default function ReportsHomeClient() {
         />
       </div>
 
-      <div className="grid gap-5 md:grid-cols-2">
-        {REPORT_GROUPS.map((group) => {
-          const items = group.items.filter(
-            (i) => !q || i.title.toLowerCase().includes(q)
-          );
-          if (items.length === 0) return null;
-
-          return (
-            <div
-              key={group.category}
-              className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {group.category}
-              </h2>
-              <ul className="divide-y divide-slate-100">
-                {items.map((item) => {
-                  const isFav = favorites.includes(item.id);
-                  return (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between py-2.5 text-sm"
-                    >
-                      <Link
-                        href={item.href}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        {item.title}
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => toggleFav(item.id)}
-                        aria-label="Toggle favourite"
-                        className="text-slate-400 hover:text-amber-500"
-                      >
-                        <Star
-                          className={`h-4 w-4 ${
-                            isFav ? "fill-amber-400 text-amber-400" : ""
-                          }`}
-                        />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+      <section aria-labelledby="all-reports-heading" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2
+            id="all-reports-heading"
+            className="text-sm font-semibold text-slate-900"
+          >
+            All Reports
+          </h2>
+          {tenants.length > 1 && (
+            <div>
+              <label
+                htmlFor="reports-home-company"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500"
+              >
+                Select Tenant
+              </label>
+              <select
+                id="reports-home-company"
+                value={companyId}
+                onChange={(event) => setCompanyId(event.target.value)}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                {tenants.map((tenant) => (
+                  <option key={tenant.id} value={tenant.id}>
+                    {tenant.name} ({tenant.id})
+                  </option>
+                ))}
+              </select>
             </div>
-          );
-        })}
-      </div>
+          )}
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-2">
+          {REPORT_GROUPS.map((group) => {
+            const items = group.items.filter(
+              (i) => !q || i.title.toLowerCase().includes(q)
+            );
+            if (items.length === 0) return null;
+
+            return (
+              <div
+                key={group.category}
+                className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
+              >
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  {group.category}
+                </h3>
+                <ul className="divide-y divide-slate-100">
+                  {items.map((item) => {
+                    const isFav = favorites.includes(item.id);
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between py-2.5 text-sm"
+                      >
+                        <Link
+                          href={reportHref(item.href)}
+                          className="font-medium text-blue-600 hover:underline"
+                        >
+                          {item.title}
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => toggleFav(item.id)}
+                          aria-label={`Toggle ${item.title} favourite`}
+                          className="text-slate-400 hover:text-amber-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                        >
+                          <Star
+                            className={`h-4 w-4 ${
+                              isFav ? "fill-amber-400 text-amber-400" : ""
+                            }`}
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }
