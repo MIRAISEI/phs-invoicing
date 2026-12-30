@@ -23,12 +23,14 @@ enum AuditAction {
   CANCELLED
   DOWNLOADED
   PAYMENT_RECORDED
+  PAYMENT_REVERSED
 }
 
 model User {
-  id           String     @id @default(cuid())
-  companyId    String     @default("default")
-  email        String     @unique
+  id           String         @id @default(cuid())
+  companyId    String         @default("default")
+  company      CompanyProfile @relation(fields: [companyId], references: [id])
+  email        String         @unique
   name         String
   passwordHash String
   role         Role       @default(STAFF)
@@ -65,6 +67,7 @@ model CompanyProfile {
   ssclRate              Decimal  @default(2.50) @db.Decimal(5, 2)
   defaultSsclCategoryId String?
   updatedAt             DateTime @updatedAt
+  users                 User[]
 }
 
 model SsclCategory {
@@ -235,6 +238,7 @@ model Invoice {
   discountAmount            Decimal       @default(0) @db.Decimal(12, 2)
   ssclEnabled               Boolean       @default(false)
   ssclCategoryNameSnapshot  String?
+  ssclIsManualSnapshot      Boolean       @default(false)
   ssclLiablePctSnapshot     Decimal       @default(0) @db.Decimal(5, 2)
   ssclRateSnapshot          Decimal       @default(0) @db.Decimal(5, 2)
   ssclAmount                Decimal       @default(0) @db.Decimal(12, 2)
@@ -265,6 +269,8 @@ enum PaymentMode {
   CASH
   CHEQUE
   BANK_TRANSFER
+  CARD
+  OTHER
 }
 
 model Payment {
@@ -276,6 +282,10 @@ model Payment {
   amount       Decimal     @db.Decimal(12, 2)
   mode         PaymentMode
   reference    String?
+  note         String?
+  reversedAt   DateTime?
+  reversedById String?
+  reversalNote String?
   recordedById String
   createdAt    DateTime    @default(now())
 
@@ -294,6 +304,8 @@ model InvoiceItem {
   unitSnapshot         String
   quantity             Decimal      @db.Decimal(12, 2)
   rate                 Decimal      @db.Decimal(12, 2)
+  discountType         DiscountType?
+  discountValue        Decimal      @default(0) @db.Decimal(12, 2)
   vatTreatmentSnapshot VatTreatment
   lineTotal            Decimal      @db.Decimal(12, 2)
 
