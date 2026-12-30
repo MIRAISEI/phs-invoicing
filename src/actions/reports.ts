@@ -3,9 +3,10 @@
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/rbac";
+import { summarizeSalesByItem } from "@/lib/sales-by-item";
 
 export async function getVatReport(from?: string, to?: string) {
-  await requireAuth();
+  const user = await requireAuth();
 
   const now = new Date();
   const startDate = from
@@ -17,6 +18,7 @@ export async function getVatReport(from?: string, to?: string) {
 
   const invoices = await prisma.invoice.findMany({
     where: {
+      companyId: user.companyId,
       status: { in: ["ISSUED", "CANCELLED"] },
       issueDate: { gte: startDate, lte: endDate },
     },
@@ -63,8 +65,13 @@ export async function getVatReport(from?: string, to?: string) {
   };
 }
 
-export async function getSalesSummary(from?: string, to?: string) {
-  await requireAuth();
+export async function getSalesSummary(
+  from?: string,
+  to?: string,
+  groupBy: "invoice" | "day" | "week" | "month" = "invoice",
+  customerId?: string
+) {
+  const user = await requireAuth();
   const startDate = from
     ? new Date(`${from}T00:00:00.000Z`)
     : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
@@ -84,8 +91,10 @@ export async function getSalesSummary(from?: string, to?: string) {
 
   const invoices = await prisma.invoice.findMany({
     where: {
+      companyId: user.companyId,
       status: "ISSUED",
       issueDate: { gte: startDate, lte: endDate },
+      ...(customerId ? { customerId } : {}),
     },
     orderBy: { issueDate: "asc" },
   });
@@ -96,7 +105,7 @@ export async function getSalesSummary(from?: string, to?: string) {
   let vat = new Decimal(0);
   let total = new Decimal(0);
 
-  const rows = invoices.map((inv) => {
+  const invoiceRows = invoices.map((inv) => {
     subtotal = subtotal.plus(inv.subtotal.toString());
     discount = discount.plus(inv.discountAmount.toString());
     sscl = sscl.plus(inv.ssclAmount.toString());
@@ -112,8 +121,58 @@ export async function getSalesSummary(from?: string, to?: string) {
       sscl: Number(inv.ssclAmount),
       vat: Number(inv.vatAmount),
       total: Number(inv.total),
+      salesWithTax: Number(inv.total),
     };
   });
+
+  let rows: Record<string, string | number>[] = invoiceRows;
+  if (groupBy !== "invoice") {
+    const grouped = new Map<
+      string,
+      {
+        invoiceCount: number;
+        subtotal: Decimal;
+        discount: Decimal;
+        sscl: Decimal;
+        vat: Decimal;
+        salesWithTax: Decimal;
+      }
+    >();
+    for (const inv of invoices) {
+      const date = new Date(inv.issueDate);
+      let period = date.toISOString().slice(0, 10);
+      if (groupBy === "week") {
+        date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+        period = date.toISOString().slice(0, 10);
+      } else if (groupBy === "month") {
+        period = date.toISOString().slice(0, 7);
+      }
+      const current = grouped.get(period) ?? {
+        invoiceCount: 0,
+        subtotal: new Decimal(0),
+        discount: new Decimal(0),
+        sscl: new Decimal(0),
+        vat: new Decimal(0),
+        salesWithTax: new Decimal(0),
+      };
+      current.invoiceCount += 1;
+      current.subtotal = current.subtotal.plus(inv.subtotal.toString());
+      current.discount = current.discount.plus(inv.discountAmount.toString());
+      current.sscl = current.sscl.plus(inv.ssclAmount.toString());
+      current.vat = current.vat.plus(inv.vatAmount.toString());
+      current.salesWithTax = current.salesWithTax.plus(inv.total.toString());
+      grouped.set(period, current);
+    }
+    rows = Array.from(grouped, ([period, values]) => ({
+      date: period,
+      invoiceCount: values.invoiceCount,
+      subtotal: Number(values.subtotal.toFixed(2)),
+      discount: Number(values.discount.toFixed(2)),
+      sscl: Number(values.sscl.toFixed(2)),
+      vat: Number(values.vat.toFixed(2)),
+      salesWithTax: Number(values.salesWithTax.toFixed(2)),
+    }));
+  }
 
   return {
     rows,
@@ -123,17 +182,27 @@ export async function getSalesSummary(from?: string, to?: string) {
       sscl: Number(sscl.toFixed(2)),
       vat: Number(vat.toFixed(2)),
       total: Number(total.toFixed(2)),
+      salesWithTax: Number(total.toFixed(2)),
     },
   };
 }
 
-export async function getSalesByCustomer(from?: string, to?: string) {
-  await requireAuth();
+export async function getSalesByCustomer(
+  from?: string,
+  to?: string,
+  customerId?: string
+) {
+  const user = await requireAuth();
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const invoices = await prisma.invoice.findMany({
-    where: { status: "ISSUED", issueDate: { gte: startDate, lte: endDate } },
+    where: {
+      companyId: user.companyId,
+      status: "ISSUED",
+      issueDate: { gte: startDate, lte: endDate },
+      ...(customerId ? { customerId } : {}),
+    },
   });
 
   const map = new Map<
@@ -165,49 +234,53 @@ export async function getSalesByCustomer(from?: string, to?: string) {
   }));
 }
 
-export async function getSalesByItem(from?: string, to?: string) {
-  await requireAuth();
+export async function getSalesByItem(
+  from?: string,
+  to?: string,
+  itemId?: string,
+  customerId?: string
+) {
+  const user = await requireAuth();
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const lines = await prisma.invoiceItem.findMany({
     where: {
       invoice: {
+        companyId: user.companyId,
         status: "ISSUED",
         issueDate: { gte: startDate, lte: endDate },
+        ...(customerId ? { customerId } : {}),
+      },
+      ...(itemId ? { itemId } : {}),
+    },
+    include: {
+      invoice: {
+        select: {
+          id: true,
+          discountAmount: true,
+        },
       },
     },
   });
 
-  const map = new Map<
-    string,
-    { code: string; description: string; qty: Decimal; amount: Decimal }
-  >();
-
-  for (const l of lines) {
-    const cur = map.get(l.itemId) ?? {
-      code: l.codeSnapshot,
-      description: l.descriptionSnapshot,
-      qty: new Decimal(0),
-      amount: new Decimal(0),
-    };
-    cur.qty = cur.qty.plus(l.quantity.toString());
-    cur.amount = cur.amount.plus(l.lineTotal.toString());
-    map.set(l.itemId, cur);
-  }
-
-  return Array.from(map.values()).map((r) => ({
-    code: r.code,
-    description: r.description,
-    quantitySold: Number(r.qty.toFixed(2)),
-    amount: Number(r.amount.toFixed(2)),
-  }));
+  return summarizeSalesByItem(
+    lines.map((line) => ({
+      invoiceId: line.invoice.id,
+      itemId: line.itemId,
+      code: line.codeSnapshot,
+      description: line.descriptionSnapshot,
+      quantity: line.quantity.toString(),
+      lineTotal: line.lineTotal.toString(),
+      invoiceDiscountAmount: line.invoice.discountAmount.toString(),
+    }))
+  );
 }
 
 export async function getCustomerBalanceSummary() {
-  await requireAuth();
+  const user = await requireAuth();
   const invoices = await prisma.invoice.findMany({
-    where: { status: "ISSUED" },
+    where: { companyId: user.companyId, status: "ISSUED" },
   });
 
   const map = new Map<
@@ -239,10 +312,14 @@ export async function getCustomerBalanceSummary() {
 export async function getArAgingSummary(
   ageBy: "dueDate" | "issueDate" = "dueDate"
 ) {
-  await requireAuth();
+  const user = await requireAuth();
   const now = new Date();
   const invoices = await prisma.invoice.findMany({
-    where: { status: "ISSUED", balanceDue: { gt: 0 } },
+    where: {
+      companyId: user.companyId,
+      status: "ISSUED",
+      balanceDue: { gt: 0 },
+    },
   });
 
   const map = new Map<
@@ -296,13 +373,24 @@ export async function getArAgingSummary(
   }));
 }
 
-export async function getPaymentsReceivedReport(from?: string, to?: string) {
-  await requireAuth();
+export async function getPaymentsReceivedReport(
+  from?: string,
+  to?: string,
+  customerId?: string
+) {
+  const user = await requireAuth();
   const startDate = from ? new Date(`${from}T00:00:00.000Z`) : new Date(0);
   const endDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
 
   const payments = await prisma.payment.findMany({
-    where: { paymentDate: { gte: startDate, lte: endDate } },
+    where: {
+      companyId: user.companyId,
+      reversedAt: null,
+      paymentDate: { gte: startDate, lte: endDate },
+      ...(customerId
+        ? { invoice: { companyId: user.companyId, customerId } }
+        : {}),
+    },
     include: { invoice: true },
     orderBy: { paymentDate: "desc" },
   });
@@ -313,6 +401,142 @@ export async function getPaymentsReceivedReport(from?: string, to?: string) {
     customerName: p.invoice.customerNameSnapshot,
     mode: p.mode,
     reference: p.reference ?? "—",
+    note: p.note ?? "—",
     amount: Number(p.amount),
   }));
+}
+
+export async function getInvoiceDetailsReport(
+  from?: string,
+  to?: string,
+  customerId?: string
+) {
+  const user = await requireAuth();
+  const now = new Date();
+  const startDate = from
+    ? new Date(`${from}T00:00:00.000Z`)
+    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const endDate = to
+    ? new Date(`${to}T23:59:59.999Z`)
+    : new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+      );
+
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      companyId: user.companyId,
+      status: { in: ["ISSUED", "CANCELLED"] },
+      issueDate: { gte: startDate, lte: endDate },
+      ...(customerId ? { customerId } : {}),
+    },
+    orderBy: { issueDate: "asc" },
+  });
+
+  return invoices.map((invoice) => ({
+    invoiceNumber: invoice.invoiceNumber ?? "—",
+    issueDate: invoice.issueDate.toISOString().slice(0, 10),
+    dueDate: invoice.dueDate.toISOString().slice(0, 10),
+    customerName: invoice.customerNameSnapshot,
+    status: invoice.status,
+    subtotal: Number(invoice.subtotal),
+    discount: Number(invoice.discountAmount),
+    sscl: Number(invoice.ssclAmount),
+    vat: Number(invoice.vatAmount),
+    total: Number(invoice.total),
+    paid: Number(invoice.paidAmount),
+    balanceDue: Number(invoice.balanceDue),
+  }));
+}
+
+export async function getArAgingDetails() {
+  const user = await requireAuth();
+  const now = new Date();
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      companyId: user.companyId,
+      status: "ISSUED",
+      balanceDue: { gt: 0 },
+    },
+    orderBy: [{ dueDate: "asc" }, { customerNameSnapshot: "asc" }],
+  });
+
+  return invoices.map((invoice) => {
+    const daysPastDue = Math.max(
+      0,
+      Math.floor((now.getTime() - invoice.dueDate.getTime()) / 86_400_000)
+    );
+    const agingBucket =
+      daysPastDue === 0
+        ? "Current"
+        : daysPastDue <= 15
+          ? "1-15 Days"
+          : daysPastDue <= 30
+            ? "16-30 Days"
+            : daysPastDue <= 45
+              ? "31-45 Days"
+              : "> 45 Days";
+
+    return {
+      invoiceNumber: invoice.invoiceNumber ?? "—",
+      customerName: invoice.customerNameSnapshot,
+      issueDate: invoice.issueDate.toISOString().slice(0, 10),
+      dueDate: invoice.dueDate.toISOString().slice(0, 10),
+      daysPastDue,
+      agingBucket,
+      balanceDue: Number(invoice.balanceDue),
+    };
+  });
+}
+
+export async function getTimeToGetPaidReport(from?: string, to?: string) {
+  const user = await requireAuth();
+  const now = new Date();
+  const startDate = from
+    ? new Date(`${from}T00:00:00.000Z`)
+    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const endDate = to
+    ? new Date(`${to}T23:59:59.999Z`)
+    : new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+      );
+  const invoices = await prisma.invoice.findMany({
+    where: {
+      companyId: user.companyId,
+      status: "ISSUED",
+      paymentStatus: "PAID",
+      issueDate: { gte: startDate, lte: endDate },
+    },
+    include: {
+      payments: {
+        orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }],
+        take: 1,
+        select: { paymentDate: true },
+      },
+    },
+    orderBy: { issueDate: "asc" },
+  });
+
+  const rows = invoices.flatMap((invoice) => {
+    const paidDate = invoice.payments[0]?.paymentDate;
+    if (!paidDate) return [];
+    const daysToGetPaid = Math.max(
+      0,
+      Math.floor((paidDate.getTime() - invoice.issueDate.getTime()) / 86_400_000)
+    );
+    return [{
+      invoiceNumber: invoice.invoiceNumber ?? "—",
+      customerName: invoice.customerNameSnapshot,
+      issueDate: invoice.issueDate.toISOString().slice(0, 10),
+      paidDate: paidDate.toISOString().slice(0, 10),
+      daysToGetPaid,
+      total: Number(invoice.total),
+    }];
+  });
+
+  const totalDays = rows.reduce((sum, row) => sum + row.daysToGetPaid, 0);
+  return {
+    rows,
+    averageDaysToGetPaid:
+      rows.length === 0 ? 0 : Number((totalDays / rows.length).toFixed(2)),
+  };
 }

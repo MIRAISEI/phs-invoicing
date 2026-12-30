@@ -11,6 +11,7 @@ const REPORT_GROUPS = [
       { id: "sales-summary", title: "Sales Summary", href: "/reports/view?type=sales-summary" },
       { id: "sales-by-customer", title: "Sales by Customer", href: "/reports/view?type=sales-by-customer" },
       { id: "sales-by-item", title: "Sales by Item", href: "/reports/view?type=sales-by-item" },
+      { id: "invoice-details", title: "Invoice Details", href: "/reports/view?type=invoice-details" },
     ],
   },
   {
@@ -18,12 +19,14 @@ const REPORT_GROUPS = [
     items: [
       { id: "customer-balance", title: "Customer Balance Summary", href: "/reports/view?type=customer-balance" },
       { id: "ar-aging", title: "AR Aging Summary", href: "/reports/view?type=ar-aging" },
+      { id: "ar-aging-details", title: "AR Aging Details", href: "/reports/view?type=ar-aging-details" },
     ],
   },
   {
     category: "Payments Received",
     items: [
       { id: "payments-received", title: "Payments Received", href: "/reports/view?type=payments-received" },
+      { id: "time-to-get-paid", title: "Time to Get Paid", href: "/reports/view?type=time-to-get-paid" },
     ],
   },
   {

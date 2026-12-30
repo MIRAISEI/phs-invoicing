@@ -8,6 +8,7 @@ type Column = {
   key: string;
   label: string;
   numeric?: boolean;
+  summarize?: boolean;
 };
 
 export default function ReportViewer({
@@ -16,6 +17,12 @@ export default function ReportViewer({
   from,
   to,
   ageBy,
+  groupBy,
+  customerId,
+  itemId,
+  customers,
+  items,
+  summary,
   columns,
   rows,
 }: {
@@ -24,6 +31,12 @@ export default function ReportViewer({
   from: string;
   to: string;
   ageBy?: "dueDate" | "issueDate";
+  groupBy?: "invoice" | "day" | "week" | "month";
+  customerId?: string;
+  itemId?: string;
+  customers?: { id: string; name: string; code: string | null }[];
+  items?: { id: string; name: string; code: string }[];
+  summary?: string;
   columns: Column[];
   rows: Record<string, string | number>[];
 }) {
@@ -43,14 +56,19 @@ export default function ReportViewer({
       to: range.to,
     });
     if (ageBy) params.set("ageBy", ageBy);
+    if (groupBy) params.set("groupBy", groupBy);
+    if (customerId) params.set("customerId", customerId);
+    if (itemId) params.set("itemId", itemId);
     router.push(`/reports/view?${params.toString()}`);
   }
 
   function exportCsv() {
-    const header = visibleColumns.map((c) => `"${c.label}"`).join(",");
+    const csvCell = (value: unknown) =>
+      `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const header = visibleColumns.map((c) => csvCell(c.label)).join(",");
     const body = rows
       .map((r) =>
-        visibleColumns.map((c) => `"${String(r[c.key] ?? "")}"`).join(",")
+        visibleColumns.map((c) => csvCell(r[c.key])).join(",")
       )
       .join("\n");
     const blob = new Blob([`${header}\n${body}`], {
@@ -64,6 +82,24 @@ export default function ReportViewer({
     URL.revokeObjectURL(url);
   }
 
+  const exportParams = new URLSearchParams({ type, from, to });
+  if (ageBy) exportParams.set("ageBy", ageBy);
+  if (groupBy) exportParams.set("groupBy", groupBy);
+  if (customerId) exportParams.set("customerId", customerId);
+  if (itemId) exportParams.set("itemId", itemId);
+
+  function applyFilter(key: "customerId" | "itemId", value: string) {
+    const params = new URLSearchParams({ type, from, to });
+    if (ageBy) params.set("ageBy", ageBy);
+    if (groupBy) params.set("groupBy", groupBy);
+    if (customerId && key !== "customerId") {
+      params.set("customerId", customerId);
+    }
+    if (itemId && key !== "itemId") params.set("itemId", itemId);
+    if (value) params.set(key, value);
+    router.push(`/reports/view?${params.toString()}`);
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
@@ -74,6 +110,9 @@ export default function ReportViewer({
           <p className="mt-0.5 text-xs text-slate-500">
             Period: {from} to {to}
           </p>
+          {summary && (
+            <p className="mt-1 text-xs font-medium text-slate-700">{summary}</p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -84,6 +123,12 @@ export default function ReportViewer({
           >
             Export CSV
           </button>
+          <a
+            href={`/api/exports/report?${exportParams.toString()}`}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Export Excel
+          </a>
           <button
             type="button"
             onClick={() => window.print()}
@@ -133,6 +178,74 @@ export default function ReportViewer({
             >
               <option value="dueDate">Due Date</option>
               <option value="issueDate">Invoice Date</option>
+            </select>
+          </div>
+        )}
+
+        {type === "sales-summary" && (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Group By
+            </label>
+            <select
+              value={groupBy ?? "invoice"}
+              onChange={(e) => {
+                const params = new URLSearchParams({
+                  type,
+                  from,
+                  to,
+                  groupBy: e.target.value,
+                });
+                if (customerId) params.set("customerId", customerId);
+                if (itemId) params.set("itemId", itemId);
+                router.push(`/reports/view?${params.toString()}`);
+              }}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            >
+              <option value="invoice">Invoice</option>
+              <option value="day">Day</option>
+              <option value="week">Week</option>
+              <option value="month">Month</option>
+            </select>
+          </div>
+        )}
+
+        {customers && customers.length > 0 && (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Customer
+            </label>
+            <select
+              value={customerId ?? ""}
+              onChange={(e) => applyFilter("customerId", e.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">All Customers</option>
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.code ? `${customer.code} — ` : ""}{customer.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {items && items.length > 0 && (
+          <div>
+            <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Item
+            </label>
+            <select
+              value={itemId ?? ""}
+              onChange={(e) => applyFilter("itemId", e.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">All Items</option>
+              {items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code} — {item.name}
+                </option>
+              ))}
             </select>
           </div>
         )}
@@ -220,7 +333,7 @@ export default function ReportViewer({
             <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold">
               <tr>
                 {visibleColumns.map((c, idx) => {
-                  if (!c.numeric) {
+                  if (!c.numeric || c.summarize === false) {
                     return (
                       <td key={c.key} className="px-4 py-3">
                         {idx === 0 ? "Total" : ""}
