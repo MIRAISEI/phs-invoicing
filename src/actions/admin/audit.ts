@@ -7,11 +7,12 @@ import { auditLogFilterSchema } from "@/lib/validations/audit";
 const PAGE_SIZE = 25;
 
 export async function listAuditLogs(input: unknown = {}) {
-  await requireRole(["ADMIN"]);
+  const user = await requireRole(["ADMIN"]);
   const parsed = auditLogFilterSchema.safeParse(input);
   const filters = parsed.success ? parsed.data : { page: 1 };
 
   const where = {
+    companyId: user.companyId,
     ...(filters.action ? { action: filters.action } : {}),
     ...(filters.userId ? { userId: filters.userId } : {}),
     ...(filters.search

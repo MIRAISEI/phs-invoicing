@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   createItem,
+  deleteItemImage,
+  reorderItemImages,
+  setMainItemImage,
   toggleItemActive,
   uploadItemImage,
 } from "@/actions/items";
@@ -16,6 +19,12 @@ type ItemRow = {
   defaultRate: number;
   vatTreatment: "STANDARD" | "EXEMPT" | "ZERO_RATED";
   imageR2Key: string | null;
+  images: {
+    id: string;
+    thumbUrl: string | null;
+    isMain: boolean;
+    sortOrder: number;
+  }[];
   isActive: boolean;
 };
 
@@ -29,7 +38,6 @@ export default function ItemsClient({
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
   const [unit, setUnit] = useState("PAC");
   const [defaultRate, setDefaultRate] = useState("");
@@ -49,7 +57,7 @@ export default function ItemsClient({
     setError(null);
     startTransition(async () => {
       const res = await createItem({
-        code,
+        code: "",
         description,
         unit,
         defaultRate,
@@ -62,9 +70,18 @@ export default function ItemsClient({
       if (imageFile) {
         const fd = new FormData();
         fd.append("image", imageFile);
-        await uploadItemImage(res.id, fd);
+        const imageResult = await uploadItemImage(res.id, fd);
+        if (!imageResult.ok) {
+          setError(imageResult.error);
+          setDescription("");
+          setUnit("PAC");
+          setDefaultRate("");
+          setVatTreatment("STANDARD");
+          setImageFile(null);
+          router.refresh();
+          return;
+        }
       }
-      setCode("");
       setDescription("");
       setUnit("PAC");
       setDefaultRate("");
@@ -76,7 +93,11 @@ export default function ItemsClient({
 
   function handleToggle(item: ItemRow) {
     startTransition(async () => {
-      await toggleItemActive(item.id, !item.isActive);
+      const result = await toggleItemActive(item.id, !item.isActive);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -90,6 +111,44 @@ export default function ItemsClient({
       const res = await uploadItemImage(itemId, formData);
       if (!res.ok) {
         setError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleSetMain(itemId: string, imageId: string) {
+    startTransition(async () => {
+      const result = await setMainItemImage(itemId, imageId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleDeleteImage(itemId: string, imageId: string) {
+    if (!window.confirm("Delete this item image?")) return;
+    startTransition(async () => {
+      const result = await deleteItemImage(itemId, imageId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleMoveImage(item: ItemRow, imageIndex: number, direction: -1 | 1) {
+    const targetIndex = imageIndex + direction;
+    if (targetIndex < 0 || targetIndex >= item.images.length) return;
+    const ids = item.images.map((image) => image.id);
+    [ids[imageIndex], ids[targetIndex]] = [ids[targetIndex], ids[imageIndex]];
+    startTransition(async () => {
+      const result = await reorderItemImages(item.id, ids);
+      if (!result.ok) {
+        setError(result.error);
         return;
       }
       router.refresh();
@@ -117,13 +176,9 @@ export default function ItemsClient({
         onSubmit={handleCreate}
         className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-6 sm:grid-cols-6"
       >
-        <input
-          type="text"
-          readOnly
-          value={`ITEM-${String(initialItems.length + 1).padStart(4, "0")}`}
-          title="Auto-generated Item Code"
-          className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm text-zinc-500"
-        />
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+          Item code generated on save
+        </div>
         <input
           type="text"
           required
@@ -226,17 +281,74 @@ export default function ItemsClient({
                   </span>
                 </td>
                 <td className="px-6 py-3 text-xs">
-                  <label className="cursor-pointer font-medium text-zinc-700 hover:underline">
-                    {item.imageR2Key ? "Replace" : "Upload"}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleImageUpload(item.id, e.target.files?.[0])
-                      }
-                    />
-                  </label>
+                  <div className="flex min-w-56 flex-wrap gap-2">
+                    {item.images.map((image, index) => (
+                      <div
+                        key={image.id}
+                        className="flex flex-col items-center gap-1 rounded border border-zinc-200 p-1"
+                      >
+                        {image.thumbUrl ? (
+                          <div
+                            role="img"
+                            aria-label={`${item.code} image ${index + 1}`}
+                            className="h-12 w-12 rounded bg-cover bg-center"
+                            style={{
+                              backgroundImage: `url("${image.thumbUrl}")`,
+                            }}
+                          />
+                        ) : (
+                          <div className="h-12 w-12 rounded bg-zinc-100" />
+                        )}
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={isPending || index === 0}
+                            onClick={() => handleMoveImage(item, index, -1)}
+                            aria-label="Move image earlier"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isPending || index === item.images.length - 1}
+                            onClick={() => handleMoveImage(item, index, 1)}
+                            aria-label="Move image later"
+                          >
+                            ↓
+                          </button>
+                          {!image.isMain && (
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => handleSetMain(item.id, image.id)}
+                              className="text-blue-600"
+                            >
+                              Main
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleDeleteImage(item.id, image.id)}
+                            className="text-red-600"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <label className="cursor-pointer self-center font-medium text-zinc-700 hover:underline">
+                      Add image
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleImageUpload(item.id, e.target.files?.[0])
+                        }
+                      />
+                    </label>
+                  </div>
                 </td>
                 <td className="px-6 py-3">
                   <span

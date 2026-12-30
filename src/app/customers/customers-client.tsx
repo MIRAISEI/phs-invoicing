@@ -6,6 +6,7 @@ import {
   addDeliveryAddress,
   createCustomer,
   toggleCustomerActive,
+  updateCustomer,
 } from "@/actions/customers";
 
 type DeliveryAddress = {

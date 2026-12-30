@@ -1,9 +1,37 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/rbac";
+import { getSignedR2Url } from "@/lib/r2";
 import { itemSchema } from "@/lib/validations/items";
+
+async function nextItemCode(companyId: string) {
+  const series = `${companyId}:ITEM`;
+  await prisma.invoiceCounter.upsert({
+    where: { series },
+    update: {},
+    create: { series, companyId, nextValue: 1 },
+  });
+
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const rows = await prisma.$queryRaw<{ nextValue: number }[]>`
+      UPDATE "InvoiceCounter"
+      SET "nextValue" = "nextValue" + 1
+      WHERE "series" = ${series}
+      RETURNING "nextValue"
+    `;
+    const code = `ITEM-${String((rows[0]?.nextValue ?? 2) - 1).padStart(4, "0")}`;
+    const existing = await prisma.item.findFirst({
+      where: { companyId, code },
+      select: { id: true },
+    });
+    if (!existing) return code;
+  }
+
+  throw new Error("Unable to allocate a unique item code.");
+}
 
 export async function listItems(search?: string) {
   const user = await requireAuth();
@@ -27,10 +55,20 @@ export async function listItems(search?: string) {
     orderBy: { code: "asc" },
   });
 
-  return items.map((item) => ({
-    ...item,
-    defaultRate: Number(item.defaultRate),
-  }));
+  return Promise.all(
+    items.map(async (item) => ({
+      ...item,
+      defaultRate: Number(item.defaultRate),
+      images: await Promise.all(
+        item.images.map(async (image) => ({
+          ...image,
+          thumbUrl: process.env.R2_BUCKET_NAME
+            ? await getSignedR2Url(image.thumbR2Key, 1800)
+            : null,
+        }))
+      ),
+    }))
+  );
 }
 
 export async function createItem(input: unknown) {
@@ -43,35 +81,44 @@ export async function createItem(input: unknown) {
     };
   }
 
-  const count = await prisma.item.count({ where: { companyId: user.companyId } });
-  const code =
-    parsed.data.code && parsed.data.code.length > 0
-      ? parsed.data.code
-      : `ITEM-${String(count + 1).padStart(4, "0")}`;
-
-  const existing = await prisma.item.findUnique({
-    where: {
-      companyId_code: { companyId: user.companyId, code },
-    },
-  });
-  if (existing) {
-    return { ok: false as const, error: "An item with this code already exists." };
+  const generatedCode = !parsed.data.code;
+  for (let attempt = 0; attempt < (generatedCode ? 5 : 1); attempt++) {
+    const code = generatedCode
+      ? await nextItemCode(user.companyId)
+      : parsed.data.code ?? "";
+    try {
+      const item = await prisma.item.create({
+        data: {
+          ...parsed.data,
+          companyId: user.companyId,
+          code,
+        },
+      });
+      revalidatePath("/items");
+      return { ok: true as const, id: item.id };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        if (generatedCode) continue;
+        return {
+          ok: false as const,
+          error: "An item with this code already exists.",
+        };
+      }
+      throw error;
+    }
   }
 
-  const item = await prisma.item.create({
-    data: {
-      ...parsed.data,
-      companyId: user.companyId,
-      code,
-    },
-  });
-
-  revalidatePath("/items");
-  return { ok: true as const, id: item.id };
+  return {
+    ok: false as const,
+    error: "Unable to generate a unique item code. Please try again.",
+  };
 }
 
 export async function updateItem(id: string, input: unknown) {
-  await requireAuth();
+  const user = await requireAuth();
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -80,21 +127,43 @@ export async function updateItem(id: string, input: unknown) {
     };
   }
 
-  await prisma.item.update({
-    where: { id },
-    data: parsed.data,
-  });
+  const result = await prisma.item
+    .updateMany({
+      where: { id, companyId: user.companyId },
+      data: parsed.data,
+    })
+    .catch((error) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        return null;
+      }
+      throw error;
+    });
+  if (!result) {
+    return {
+      ok: false as const,
+      error: "An item with this code already exists.",
+    };
+  }
+  if (result.count === 0) {
+    return { ok: false as const, error: "Item not found." };
+  }
 
   revalidatePath("/items");
   return { ok: true as const };
 }
 
 export async function toggleItemActive(id: string, isActive: boolean) {
-  await requireAuth();
-  await prisma.item.update({
-    where: { id },
+  const user = await requireAuth();
+  const result = await prisma.item.updateMany({
+    where: { id, companyId: user.companyId },
     data: { isActive },
   });
+  if (result.count === 0) {
+    return { ok: false as const, error: "Item not found." };
+  }
 
   revalidatePath("/items");
   return { ok: true as const };
@@ -133,12 +202,17 @@ export async function importItemsCsv(csvText: string) {
     });
     if (!parsed.success) continue;
 
+    const itemCode = code || (await nextItemCode(user.companyId));
     await prisma.item.upsert({
       where: {
-        companyId_code: { companyId: user.companyId, code },
+        companyId_code: { companyId: user.companyId, code: itemCode },
       },
-      update: { ...parsed.data, code },
-      create: { ...parsed.data, companyId: user.companyId, code },
+      update: { ...parsed.data, code: itemCode },
+      create: {
+        ...parsed.data,
+        companyId: user.companyId,
+        code: itemCode,
+      },
     });
     imported++;
   }
@@ -250,15 +324,64 @@ export async function setMainItemImage(itemId: string, imageId: string) {
   return { ok: true as const };
 }
 
+export async function reorderItemImages(itemId: string, imageIds: string[]) {
+  const user = await requireAuth();
+  const item = await prisma.item.findFirst({
+    where: { id: itemId, companyId: user.companyId },
+    include: { images: { select: { id: true } } },
+  });
+  if (!item) return { ok: false as const, error: "Item not found." };
+
+  const existingIds = new Set(item.images.map((image) => image.id));
+  if (
+    imageIds.length !== existingIds.size ||
+    new Set(imageIds).size !== imageIds.length ||
+    imageIds.some((imageId) => !existingIds.has(imageId))
+  ) {
+    return { ok: false as const, error: "Invalid item image order." };
+  }
+
+  await prisma.$transaction(
+    imageIds.map((imageId, sortOrder) =>
+      prisma.itemImage.update({
+        where: { id: imageId },
+        data: { sortOrder },
+      })
+    )
+  );
+
+  revalidatePath("/items");
+  return { ok: true as const };
+}
+
 export async function deleteItemImage(itemId: string, imageId: string) {
   const user = await requireAuth();
   const item = await prisma.item.findFirst({
     where: { id: itemId, companyId: user.companyId },
+    include: { images: { orderBy: { sortOrder: "asc" } } },
   });
   if (!item) return { ok: false as const, error: "Item not found." };
 
-  await prisma.itemImage.deleteMany({
-    where: { id: imageId, itemId },
+  const image = item.images.find((candidate) => candidate.id === imageId);
+  if (!image) return { ok: false as const, error: "Image not found." };
+
+  const nextMain = image.isMain
+    ? item.images.find((candidate) => candidate.id !== imageId)
+    : null;
+  await prisma.$transaction(async (tx) => {
+    await tx.itemImage.delete({ where: { id: imageId } });
+    if (nextMain) {
+      await tx.itemImage.update({
+        where: { id: nextMain.id },
+        data: { isMain: true },
+      });
+    }
+    if (image.isMain) {
+      await tx.item.update({
+        where: { id: itemId, companyId: user.companyId },
+        data: { imageR2Key: nextMain?.thumbR2Key ?? null },
+      });
+    }
   });
 
   revalidatePath("/items");

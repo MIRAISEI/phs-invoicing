@@ -28,6 +28,8 @@ export async function listUsers(search?: string) {
       name: true,
       email: true,
       role: true,
+      companyId: true,
+      company: { select: { name: true } },
       isActive: true,
       createdAt: true,
     },
@@ -59,6 +61,7 @@ export async function createUser(input: unknown) {
       email: parsed.data.email,
       passwordHash,
       role: parsed.data.role,
+      companyId: parsed.data.companyId,
       isActive: true,
     },
   });

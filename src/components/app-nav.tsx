@@ -104,6 +104,13 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
                   <FileText className="h-4 w-4 text-slate-400" />
                   Audit Logs
                 </Link>
+                <Link
+                  href="/admin/tenants"
+                  className="flex items-center gap-2.5 rounded-md px-2.5 py-2 font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white"
+                >
+                  <Building2 className="h-4 w-4 text-slate-400" />
+                  Tenants
+                </Link>
               </div>
             </div>
           )}

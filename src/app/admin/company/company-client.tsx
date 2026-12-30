@@ -20,6 +20,7 @@ type Profile = {
   closingNote: string;
   ssclEnabledDefault: boolean;
   ssclRate: number;
+  defaultSsclCategoryId: string | null;
 } | null;
 
 type VatRateRow = {
@@ -32,6 +33,7 @@ type SsclCategoryRow = {
   id: string;
   name: string;
   liablePct: number;
+  isManualAmount: boolean;
   isActive: boolean;
 };
 
@@ -69,6 +71,9 @@ export default function CompanyClient({
   const [ssclRate, setSsclRate] = useState(
     String(profile?.ssclRate ?? 2.5)
   );
+  const [defaultSsclCategoryId, setDefaultSsclCategoryId] = useState(
+    profile?.defaultSsclCategoryId ?? ""
+  );
 
   const [rate, setRate] = useState("18");
   const [effectiveFrom, setEffectiveFrom] = useState(
@@ -77,9 +82,11 @@ export default function CompanyClient({
 
   const [catName, setCatName] = useState("");
   const [catLiablePct, setCatLiablePct] = useState("50");
+  const [catIsManualAmount, setCatIsManualAmount] = useState(false);
   const [editingCat, setEditingCat] = useState<SsclCategoryRow | null>(null);
   const [editCatName, setEditCatName] = useState("");
   const [editCatLiablePct, setEditCatLiablePct] = useState("");
+  const [editCatIsManualAmount, setEditCatIsManualAmount] = useState(false);
 
   function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -94,6 +101,7 @@ export default function CompanyClient({
         closingNote,
         ssclEnabledDefault,
         ssclRate,
+        defaultSsclCategoryId,
       });
       if (!res.ok) {
         setError(res.error);
@@ -279,6 +287,23 @@ export default function CompanyClient({
               Enable SSCL by default on new invoices
             </label>
           </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">
+              Default SSCL Category
+            </label>
+            <select
+              value={defaultSsclCategoryId}
+              onChange={(e) => setDefaultSsclCategoryId(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="">Select a category</option>
+              {ssclCategories.filter((category) => category.isActive).map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <button
@@ -393,6 +418,7 @@ export default function CompanyClient({
               const res = await addSsclCategory({
                 name: catName,
                 liablePct: catLiablePct,
+                isManualAmount: catIsManualAmount,
               });
               if (!res.ok) {
                 setError(res.error);
@@ -400,6 +426,7 @@ export default function CompanyClient({
               }
               setCatName("");
               setCatLiablePct("50");
+              setCatIsManualAmount(false);
               setMessage("SSCL category added.");
               router.refresh();
             });
@@ -419,6 +446,14 @@ export default function CompanyClient({
               className="w-56 rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             />
           </div>
+          <label className="flex items-center gap-2 pb-2 text-xs text-zinc-700">
+            <input
+              type="checkbox"
+              checked={catIsManualAmount}
+              onChange={(e) => setCatIsManualAmount(e.target.checked)}
+            />
+            Manual SSCL amount
+          </label>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
               Liable Turnover (%)
@@ -448,6 +483,7 @@ export default function CompanyClient({
             <tr>
               <th className="py-2">Category</th>
               <th className="py-2">Liable %</th>
+              <th className="py-2">Calculation</th>
               <th className="py-2">Status</th>
               <th className="py-2 text-right">Action</th>
             </tr>
@@ -457,6 +493,9 @@ export default function CompanyClient({
               <tr key={c.id}>
                 <td className="py-2 font-medium">{c.name}</td>
                 <td className="py-2">{c.liablePct.toFixed(2)}%</td>
+                <td className="py-2">
+                  {c.isManualAmount ? "Manual amount" : "Liable turnover"}
+                </td>
                 <td className="py-2 text-xs">
                   {c.isActive ? "Active" : "Inactive"}
                 </td>
@@ -468,6 +507,7 @@ export default function CompanyClient({
                       setEditingCat(c);
                       setEditCatName(c.name);
                       setEditCatLiablePct(String(c.liablePct));
+                      setEditCatIsManualAmount(c.isManualAmount);
                     }}
                     className="text-xs font-medium text-blue-600 hover:underline"
                   >
@@ -505,6 +545,7 @@ export default function CompanyClient({
                 const res = await updateSsclCategory(editingCat.id, {
                   name: editCatName,
                   liablePct: editCatLiablePct,
+                  isManualAmount: editCatIsManualAmount,
                 });
                 if (!res.ok) {
                   setError(res.error);
@@ -533,6 +574,14 @@ export default function CompanyClient({
                   className="w-full rounded-lg border border-zinc-300 px-3 py-2"
                 />
               </div>
+              <label className="flex items-center gap-2 text-xs text-zinc-700">
+                <input
+                  type="checkbox"
+                  checked={editCatIsManualAmount}
+                  onChange={(e) => setEditCatIsManualAmount(e.target.checked)}
+                />
+                Manual SSCL amount
+              </label>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">
                   Liable Turnover (%)

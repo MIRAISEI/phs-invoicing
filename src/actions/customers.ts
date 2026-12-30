@@ -1,12 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/rbac";
 import {
   customerSchema,
   deliveryAddressSchema,
 } from "@/lib/validations/customers";
+
+function isUniqueConstraintError(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}
 
 export async function listCustomers(search?: string) {
   const user = await requireAuth();
@@ -61,8 +69,9 @@ export async function createCustomer(input: unknown) {
     };
   }
 
-  const customer = await prisma.customer.create({
-    data: {
+  const customer = await prisma.customer
+    .create({
+      data: {
       companyId: user.companyId,
       customerType: parsed.data.customerType,
       customerCode: parsed.data.customerCode,
@@ -77,14 +86,24 @@ export async function createCustomer(input: unknown) {
       phone2: parsed.data.phone2 || null,
       contactNumber: parsed.data.phone,
       invoiceCode: parsed.data.invoiceCode || null,
-    },
-    include: {
-      deliveryAddresses: {
-        where: { isActive: true },
-        orderBy: { isDefault: "desc" },
       },
-    },
-  });
+      include: {
+        deliveryAddresses: {
+          where: { isActive: true },
+          orderBy: { isDefault: "desc" },
+        },
+      },
+    })
+    .catch((error) => {
+      if (isUniqueConstraintError(error)) return null;
+      throw error;
+    });
+  if (!customer) {
+    return {
+      ok: false as const,
+      error: `Customer code "${parsed.data.customerCode}" is already in use.`,
+    };
+  }
 
   revalidatePath("/customers");
   return { ok: true as const, customer };
@@ -114,24 +133,37 @@ export async function updateCustomer(id: string, input: unknown) {
     };
   }
 
-  await prisma.customer.updateMany({
-    where: { id, companyId: user.companyId },
-    data: {
-      customerType: parsed.data.customerType,
-      customerCode: parsed.data.customerCode,
-      name: parsed.data.name,
-      brNo: parsed.data.brNo || null,
-      vatRegNo: parsed.data.vatRegNo || null,
-      billingAddress: parsed.data.billingAddress,
-      defaultTermsDays: parsed.data.defaultTermsDays,
-      supplierCode: parsed.data.supplierCode || null,
-      attentionPerson: parsed.data.attentionPerson || null,
-      phone: parsed.data.phone,
-      phone2: parsed.data.phone2 || null,
-      contactNumber: parsed.data.phone,
-      invoiceCode: parsed.data.invoiceCode || null,
-    },
-  });
+  try {
+    const result = await prisma.customer.updateMany({
+      where: { id, companyId: user.companyId },
+      data: {
+        customerType: parsed.data.customerType,
+        customerCode: parsed.data.customerCode,
+        name: parsed.data.name,
+        brNo: parsed.data.brNo || null,
+        vatRegNo: parsed.data.vatRegNo || null,
+        billingAddress: parsed.data.billingAddress,
+        defaultTermsDays: parsed.data.defaultTermsDays,
+        supplierCode: parsed.data.supplierCode || null,
+        attentionPerson: parsed.data.attentionPerson || null,
+        phone: parsed.data.phone,
+        phone2: parsed.data.phone2 || null,
+        contactNumber: parsed.data.phone,
+        invoiceCode: parsed.data.invoiceCode || null,
+      },
+    });
+    if (result.count === 0) {
+      return { ok: false as const, error: "Customer not found." };
+    }
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return {
+        ok: false as const,
+        error: `Customer code "${parsed.data.customerCode}" is already in use.`,
+      };
+    }
+    throw error;
+  }
 
   revalidatePath("/customers");
   return { ok: true as const };

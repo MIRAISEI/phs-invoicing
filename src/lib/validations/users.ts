@@ -5,6 +5,7 @@ export const createUserSchema = z.object({
   email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   role: z.enum(["ADMIN", "STAFF"]),
+  companyId: z.string().trim().min(1).default("default"),
 });
 
 export const toggleUserActiveSchema = z.object({
