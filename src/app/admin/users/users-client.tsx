@@ -13,39 +13,46 @@ type UserRow = {
   name: string;
   email: string;
   role: "ADMIN" | "STAFF";
+  companyId: string;
+  company: { name: string };
   isActive: boolean;
   createdAt: Date;
 };
 
 export default function UsersClient({
   initialUsers,
+  tenants,
 }: {
   initialUsers: UserRow[];
+  tenants: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
+  const [tenantFilter, setTenantFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"ADMIN" | "STAFF">("STAFF");
+  const [companyId, setCompanyId] = useState(tenants[0]?.id ?? "default");
 
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const [newPassword, setNewPassword] = useState("");
 
   const filtered = initialUsers.filter(
     (u) =>
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase())
+      (!tenantFilter || u.companyId === tenantFilter) &&
+      (u.name.toLowerCase().includes(search.toLowerCase()) ||
+        u.email.toLowerCase().includes(search.toLowerCase()))
   );
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const res = await createUser({ name, email, password, role });
+      const res = await createUser({ name, email, password, role, companyId });
       if (!res.ok) {
         setError(res.error);
         return;
@@ -146,6 +153,17 @@ export default function UsersClient({
           <option value="STAFF">STAFF</option>
           <option value="ADMIN">ADMIN</option>
         </select>
+        <select
+          value={companyId}
+          onChange={(e) => setCompanyId(e.target.value)}
+          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+        >
+          {tenants.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
         <button
           type="submit"
           disabled={isPending}
@@ -157,13 +175,28 @@ export default function UsersClient({
 
       <div className="rounded-xl border border-zinc-200 bg-white">
         <div className="border-b border-zinc-200 p-4">
-          <input
-            type="search"
-            placeholder="Search users by name or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full max-w-sm rounded-lg border border-zinc-300 px-3 py-2 text-sm"
-          />
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="search"
+              placeholder="Search users by name or email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full max-w-sm rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <select
+              value={tenantFilter}
+              onChange={(e) => setTenantFilter(e.target.value)}
+              aria-label="Filter users by tenant"
+              className="min-w-52 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">All tenants</option>
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <table className="w-full text-left text-sm">
@@ -172,6 +205,7 @@ export default function UsersClient({
               <th className="px-6 py-3">Name</th>
               <th className="px-6 py-3">Email</th>
               <th className="px-6 py-3">Role</th>
+              <th className="px-6 py-3">Tenant</th>
               <th className="px-6 py-3">Status</th>
               <th className="px-6 py-3 text-right">Actions</th>
             </tr>
@@ -187,6 +221,9 @@ export default function UsersClient({
                   <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-800">
                     {user.role}
                   </span>
+                </td>
+                <td className="px-6 py-3 text-xs text-zinc-600">
+                  {user.company.name}
                 </td>
                 <td className="px-6 py-3">
                   <span

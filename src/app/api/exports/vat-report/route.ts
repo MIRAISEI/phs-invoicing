@@ -1,13 +1,26 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { getVatReport } from "@/actions/reports";
+import { AuthError } from "@/lib/rbac";
+import { resolveReportCompanyId } from "@/lib/report-scope";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const from = searchParams.get("from") ?? undefined;
   const to = searchParams.get("to") ?? undefined;
+  let companyId: string;
+  try {
+    companyId = await resolveReportCompanyId(
+      searchParams.get("companyId") ?? undefined
+    );
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
 
-  const report = await getVatReport(from, to);
+  const report = await getVatReport(from, to, companyId);
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("VAT Report");
@@ -36,7 +49,7 @@ export async function GET(req: Request) {
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  const fileName = `vat-report-${report.from}-to-${report.to}.xlsx`;
+  const fileName = `vat-report-${companyId}-${report.from}-to-${report.to}.xlsx`;
 
   return new NextResponse(new Uint8Array(buffer as ArrayBuffer), {
     headers: {

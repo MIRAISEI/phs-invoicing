@@ -10,24 +10,29 @@ import {
   toggleUserActiveSchema,
 } from "@/lib/validations/users";
 
-export async function listUsers(search?: string) {
+export async function listUsers(companyId?: string, search?: string) {
   await requireRole(["ADMIN"]);
   const q = search?.trim();
 
   return prisma.user.findMany({
-    where: q
-      ? {
+    where: {
+      ...(companyId ? { companyId } : {}),
+      ...(q
+        ? {
           OR: [
             { name: { contains: q, mode: "insensitive" } },
             { email: { contains: q, mode: "insensitive" } },
           ],
         }
-      : undefined,
+        : {}),
+    },
     select: {
       id: true,
       name: true,
       email: true,
       role: true,
+      companyId: true,
+      company: { select: { name: true } },
       isActive: true,
       createdAt: true,
     },
@@ -52,6 +57,14 @@ export async function createUser(input: unknown) {
     return { ok: false as const, error: "A user with this email already exists." };
   }
 
+  const tenant = await prisma.companyProfile.findUnique({
+    where: { id: parsed.data.companyId },
+    select: { id: true },
+  });
+  if (!tenant) {
+    return { ok: false as const, error: "Selected tenant was not found." };
+  }
+
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   await prisma.user.create({
     data: {
@@ -59,6 +72,7 @@ export async function createUser(input: unknown) {
       email: parsed.data.email,
       passwordHash,
       role: parsed.data.role,
+      companyId: parsed.data.companyId,
       isActive: true,
     },
   });

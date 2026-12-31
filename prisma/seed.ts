@@ -71,6 +71,35 @@ async function main() {
     });
   }
 
+  const ssclCategories = [
+    { name: "Importer", liablePct: 100, isManualAmount: false },
+    { name: "Manufacturer", liablePct: 85, isManualAmount: false },
+    { name: "Wholesale / Retail", liablePct: 50, isManualAmount: false },
+    { name: "Services", liablePct: 100, isManualAmount: false },
+    { name: "Distributor (Wholesale)", liablePct: 50, isManualAmount: false },
+    { name: "Import & Sale (Lubricants/Fuel)", liablePct: 100, isManualAmount: false },
+    { name: "Real Estate & Construction", liablePct: 100, isManualAmount: false },
+    { name: "Financial services (manual amount)", liablePct: 0, isManualAmount: true },
+  ];
+
+  for (const cat of ssclCategories) {
+    await prisma.ssclCategory.upsert({
+      where: {
+        companyId_name: { companyId: "default", name: cat.name },
+      },
+      update: {
+        liablePct: cat.liablePct,
+        isManualAmount: cat.isManualAmount,
+      },
+      create: {
+        companyId: "default",
+        name: cat.name,
+        liablePct: cat.liablePct,
+        isManualAmount: cat.isManualAmount,
+      },
+    });
+  }
+
   console.log("Seeded users:", {
     admin: { email: admin.email, role: admin.role },
     staff: { email: staff.email, role: staff.role },

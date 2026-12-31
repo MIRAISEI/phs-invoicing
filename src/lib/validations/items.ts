@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const itemSchema = z.object({
-  code: z.string().trim().min(1, "Item code is required"),
+  code: z.string().trim().optional().or(z.literal("")),
   description: z.string().trim().min(2, "Description is required"),
   unit: z.string().trim().min(1, "Unit is required"),
   defaultRate: z.coerce
