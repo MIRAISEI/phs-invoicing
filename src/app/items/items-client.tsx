@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   createItem,
   deleteItemImage,
+  listItems,
   reorderItemImages,
   setMainItemImage,
   toggleItemActive,
@@ -30,11 +30,16 @@ type ItemRow = {
 
 export default function ItemsClient({
   initialItems,
+  initialCompanyId,
+  tenants,
 }: {
   initialItems: ItemRow[];
+  initialCompanyId: string;
+  tenants: { id: string; name: string }[];
 }) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [items, setItems] = useState(initialItems);
+  const [companyId, setCompanyId] = useState(initialCompanyId);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -46,11 +51,23 @@ export default function ItemsClient({
   >("STANDARD");
   const [imageFile, setImageFile] = useState<File | null>(null);
 
-  const filtered = initialItems.filter(
+  const filtered = items.filter(
     (item) =>
       item.code.toLowerCase().includes(search.toLowerCase()) ||
       item.description.toLowerCase().includes(search.toLowerCase())
   );
+
+  async function refreshItems() {
+    setItems(await listItems(undefined, companyId));
+  }
+
+  function handleTenantChange(nextCompanyId: string) {
+    startTransition(async () => {
+      const nextItems = await listItems(undefined, nextCompanyId);
+      setCompanyId(nextCompanyId);
+      setItems(nextItems);
+    });
+  }
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -62,7 +79,7 @@ export default function ItemsClient({
         unit,
         defaultRate,
         vatTreatment,
-      });
+      }, companyId);
       if (!res.ok) {
         setError(res.error);
         return;
@@ -70,7 +87,7 @@ export default function ItemsClient({
       if (imageFile) {
         const fd = new FormData();
         fd.append("image", imageFile);
-        const imageResult = await uploadItemImage(res.id, fd);
+        const imageResult = await uploadItemImage(res.id, fd, companyId);
         if (!imageResult.ok) {
           setError(imageResult.error);
           setDescription("");
@@ -78,7 +95,7 @@ export default function ItemsClient({
           setDefaultRate("");
           setVatTreatment("STANDARD");
           setImageFile(null);
-          router.refresh();
+          await refreshItems();
           return;
         }
       }
@@ -87,18 +104,18 @@ export default function ItemsClient({
       setDefaultRate("");
       setVatTreatment("STANDARD");
       setImageFile(null);
-      router.refresh();
+      await refreshItems();
     });
   }
 
   function handleToggle(item: ItemRow) {
     startTransition(async () => {
-      const result = await toggleItemActive(item.id, !item.isActive);
+      const result = await toggleItemActive(item.id, !item.isActive, companyId);
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      router.refresh();
+      await refreshItems();
     });
   }
 
@@ -108,35 +125,35 @@ export default function ItemsClient({
     const formData = new FormData();
     formData.append("image", file);
     startTransition(async () => {
-      const res = await uploadItemImage(itemId, formData);
+      const res = await uploadItemImage(itemId, formData, companyId);
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      router.refresh();
+      await refreshItems();
     });
   }
 
   function handleSetMain(itemId: string, imageId: string) {
     startTransition(async () => {
-      const result = await setMainItemImage(itemId, imageId);
+      const result = await setMainItemImage(itemId, imageId, companyId);
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      router.refresh();
+      await refreshItems();
     });
   }
 
   function handleDeleteImage(itemId: string, imageId: string) {
     if (!window.confirm("Delete this item image?")) return;
     startTransition(async () => {
-      const result = await deleteItemImage(itemId, imageId);
+      const result = await deleteItemImage(itemId, imageId, companyId);
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      router.refresh();
+      await refreshItems();
     });
   }
 
@@ -146,12 +163,12 @@ export default function ItemsClient({
     const ids = item.images.map((image) => image.id);
     [ids[imageIndex], ids[targetIndex]] = [ids[targetIndex], ids[imageIndex]];
     startTransition(async () => {
-      const result = await reorderItemImages(item.id, ids);
+      const result = await reorderItemImages(item.id, ids, companyId);
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      router.refresh();
+      await refreshItems();
     });
   }
 
@@ -162,10 +179,28 @@ export default function ItemsClient({
           Items
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Manage billable items, default rates, and VAT treatments.
+          Manage billable items, default rates, and VAT treatments
+          {tenants.length > 0 ? " by tenant." : "."}
         </p>
       </div>
 
+      {tenants.length > 0 && (
+        <label className="flex max-w-sm items-center gap-3 text-sm font-medium text-zinc-700">
+          Tenant
+          <select
+            value={companyId}
+            onChange={(event) => handleTenantChange(event.target.value)}
+            disabled={isPending}
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2"
+          >
+            {tenants.map((tenant) => (
+              <option key={tenant.id} value={tenant.id}>
+                {tenant.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {error}

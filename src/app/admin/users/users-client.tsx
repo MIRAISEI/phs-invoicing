@@ -29,6 +29,7 @@ export default function UsersClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
+  const [tenantFilter, setTenantFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -42,8 +43,9 @@ export default function UsersClient({
 
   const filtered = initialUsers.filter(
     (u) =>
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase())
+      (!tenantFilter || u.companyId === tenantFilter) &&
+      (u.name.toLowerCase().includes(search.toLowerCase()) ||
+        u.email.toLowerCase().includes(search.toLowerCase()))
   );
 
   function handleCreate(e: React.FormEvent) {
@@ -173,13 +175,28 @@ export default function UsersClient({
 
       <div className="rounded-xl border border-zinc-200 bg-white">
         <div className="border-b border-zinc-200 p-4">
-          <input
-            type="search"
-            placeholder="Search users by name or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full max-w-sm rounded-lg border border-zinc-300 px-3 py-2 text-sm"
-          />
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="search"
+              placeholder="Search users by name or email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full max-w-sm rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <select
+              value={tenantFilter}
+              onChange={(e) => setTenantFilter(e.target.value)}
+              aria-label="Filter users by tenant"
+              className="min-w-52 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">All tenants</option>
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <table className="w-full text-left text-sm">

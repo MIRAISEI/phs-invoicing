@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireAuth } from "@/lib/rbac";
+import { AuthError, requireAuth, requireRole } from "@/lib/rbac";
 import { getSignedR2Url } from "@/lib/r2";
 import { itemSchema } from "@/lib/validations/items";
 
@@ -33,13 +33,30 @@ async function nextItemCode(companyId: string) {
   throw new Error("Unable to allocate a unique item code.");
 }
 
-export async function listItems(search?: string) {
+async function resolveItemCompanyId(requestedCompanyId?: string) {
   const user = await requireAuth();
+  if (!requestedCompanyId || requestedCompanyId === user.companyId) {
+    return user.companyId;
+  }
+
+  await requireRole(["ADMIN"]);
+  const tenant = await prisma.companyProfile.findUnique({
+    where: { id: requestedCompanyId },
+    select: { id: true },
+  });
+  if (!tenant) {
+    throw new AuthError("Forbidden", 403);
+  }
+  return tenant.id;
+}
+
+export async function listItems(search?: string, requestedCompanyId?: string) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const q = search?.trim();
 
   const items = await prisma.item.findMany({
     where: {
-      companyId: user.companyId,
+      companyId,
       ...(q
         ? {
             OR: [
@@ -71,8 +88,8 @@ export async function listItems(search?: string) {
   );
 }
 
-export async function createItem(input: unknown) {
-  const user = await requireAuth();
+export async function createItem(input: unknown, requestedCompanyId?: string) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -84,13 +101,13 @@ export async function createItem(input: unknown) {
   const generatedCode = !parsed.data.code;
   for (let attempt = 0; attempt < (generatedCode ? 5 : 1); attempt++) {
     const code = generatedCode
-      ? await nextItemCode(user.companyId)
+      ? await nextItemCode(companyId)
       : parsed.data.code ?? "";
     try {
       const item = await prisma.item.create({
         data: {
           ...parsed.data,
-          companyId: user.companyId,
+          companyId,
           code,
         },
       });
@@ -117,8 +134,12 @@ export async function createItem(input: unknown) {
   };
 }
 
-export async function updateItem(id: string, input: unknown) {
-  const user = await requireAuth();
+export async function updateItem(
+  id: string,
+  input: unknown,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -129,7 +150,7 @@ export async function updateItem(id: string, input: unknown) {
 
   const result = await prisma.item
     .updateMany({
-      where: { id, companyId: user.companyId },
+      where: { id, companyId },
       data: parsed.data,
     })
     .catch((error) => {
@@ -155,10 +176,14 @@ export async function updateItem(id: string, input: unknown) {
   return { ok: true as const };
 }
 
-export async function toggleItemActive(id: string, isActive: boolean) {
-  const user = await requireAuth();
+export async function toggleItemActive(
+  id: string,
+  isActive: boolean,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const result = await prisma.item.updateMany({
-    where: { id, companyId: user.companyId },
+    where: { id, companyId },
     data: { isActive },
   });
   if (result.count === 0) {
@@ -169,8 +194,11 @@ export async function toggleItemActive(id: string, isActive: boolean) {
   return { ok: true as const };
 }
 
-export async function importItemsCsv(csvText: string) {
-  const user = await requireAuth();
+export async function importItemsCsv(
+  csvText: string,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const lines = csvText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -202,15 +230,15 @@ export async function importItemsCsv(csvText: string) {
     });
     if (!parsed.success) continue;
 
-    const itemCode = code || (await nextItemCode(user.companyId));
+    const itemCode = code || (await nextItemCode(companyId));
     await prisma.item.upsert({
       where: {
-        companyId_code: { companyId: user.companyId, code: itemCode },
+        companyId_code: { companyId, code: itemCode },
       },
       update: { ...parsed.data, code: itemCode },
       create: {
         ...parsed.data,
-        companyId: user.companyId,
+        companyId,
         code: itemCode,
       },
     });
@@ -228,8 +256,12 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export async function uploadItemImage(itemId: string, formData: FormData) {
-  const user = await requireAuth();
+export async function uploadItemImage(
+  itemId: string,
+  formData: FormData,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const file = formData.get("image");
 
   if (!(file instanceof File) || file.size === 0) {
@@ -246,7 +278,7 @@ export async function uploadItemImage(itemId: string, formData: FormData) {
   }
 
   const item = await prisma.item.findFirst({
-    where: { id: itemId, companyId: user.companyId },
+    where: { id: itemId, companyId },
     include: { images: true },
   });
   if (!item) {
@@ -293,10 +325,14 @@ export async function uploadItemImage(itemId: string, formData: FormData) {
   return { ok: true as const, imageR2Key: thumbKey };
 }
 
-export async function setMainItemImage(itemId: string, imageId: string) {
-  const user = await requireAuth();
+export async function setMainItemImage(
+  itemId: string,
+  imageId: string,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const item = await prisma.item.findFirst({
-    where: { id: itemId, companyId: user.companyId },
+    where: { id: itemId, companyId },
   });
   if (!item) return { ok: false as const, error: "Item not found." };
 
@@ -324,10 +360,14 @@ export async function setMainItemImage(itemId: string, imageId: string) {
   return { ok: true as const };
 }
 
-export async function reorderItemImages(itemId: string, imageIds: string[]) {
-  const user = await requireAuth();
+export async function reorderItemImages(
+  itemId: string,
+  imageIds: string[],
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const item = await prisma.item.findFirst({
-    where: { id: itemId, companyId: user.companyId },
+    where: { id: itemId, companyId },
     include: { images: { select: { id: true } } },
   });
   if (!item) return { ok: false as const, error: "Item not found." };
@@ -354,10 +394,14 @@ export async function reorderItemImages(itemId: string, imageIds: string[]) {
   return { ok: true as const };
 }
 
-export async function deleteItemImage(itemId: string, imageId: string) {
-  const user = await requireAuth();
+export async function deleteItemImage(
+  itemId: string,
+  imageId: string,
+  requestedCompanyId?: string
+) {
+  const companyId = await resolveItemCompanyId(requestedCompanyId);
   const item = await prisma.item.findFirst({
-    where: { id: itemId, companyId: user.companyId },
+    where: { id: itemId, companyId },
     include: { images: { orderBy: { sortOrder: "asc" } } },
   });
   if (!item) return { ok: false as const, error: "Item not found." };
@@ -378,7 +422,7 @@ export async function deleteItemImage(itemId: string, imageId: string) {
     }
     if (image.isMain) {
       await tx.item.update({
-        where: { id: itemId, companyId: user.companyId },
+        where: { id: itemId, companyId },
         data: { imageR2Key: nextMain?.thumbR2Key ?? null },
       });
     }

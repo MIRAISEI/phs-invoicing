@@ -72,7 +72,7 @@ export default function ReportsHomeClient({
   }
 
   function reportHref(href: string) {
-    if (tenants.length < 2 || !href.startsWith("/reports/")) return href;
+    if (tenants.length === 0 || !href.startsWith("/reports/")) return href;
     const [path, query = ""] = href.split("?");
     const params = new URLSearchParams(query);
     params.set("companyId", companyId);
@@ -109,7 +109,7 @@ export default function ReportsHomeClient({
           >
             All Reports
           </h2>
-          {tenants.length > 1 && (
+          {tenants.length > 0 && (
             <div>
               <label
                 htmlFor="reports-home-company"
@@ -129,6 +129,11 @@ export default function ReportsHomeClient({
                   </option>
                 ))}
               </select>
+              {tenants.length === 1 && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Only one tenant is currently available.
+                </p>
+              )}
             </div>
           )}
         </div>
